@@ -196,10 +196,9 @@ function effect.params(sdk: SDK.V1): SDK.Params
       CollisionGroup = sdk.knob("Default"):label("Group"):hint(
         "The collision group the ground is looked for as: parts that group passes through are skipped."
       ),
-      RespectCanCollide = sdk
-        .knob(true)
-        :label("Solid")
-        :hint("On, parts with CanCollide off are passed through, as a grate or a trigger."),
+      RespectCanCollide = sdk.knob(true):label("Solid"):hint(
+        "On, parts with CanCollide off are passed through, as a grate or a trigger, unless one lies on the ground."
+      ),
     },
   }
 end

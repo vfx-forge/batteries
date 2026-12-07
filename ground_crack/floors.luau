@@ -1,5 +1,6 @@
 const RunService = game:GetService("RunService")
 const GeometryService = game:GetService("GeometryService")
+const MaterialService = game:GetService("MaterialService")
 const CollectionService = game:GetService("CollectionService")
 
 const look = require(script.Parent.look)
@@ -16,13 +17,13 @@ const FLAT_RAYS = 8
 const FLAT_RINGS = { 0.6, 0.95 }
 -- how many parts a ray steps past (invisible ones, characters) before it gives up
 const STEPS = 16
+-- how far from a non-solid part the ground under it may be for the part to lie on it (studs)
+const LYING = 0.1
 const LOCAL_AXES = { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis }
 -- seconds a crack waits for its copies before it gives up on them
 const GIVE_UP = 2
--- a floor wider than this is cut as tiles about TILE across, so a cut never takes in a whole baseplate: only the
--- tiles a crack reaches are cut and the rest are plain parts
-const TILE_OVER = 512
-const TILE = 256
+-- how thin a plain part of a split floor may be before it is left out
+const THIN = 0.01
 
 export type Filter = { mode: string, tag: string, group: string, respectCanCollide: boolean }
 export type Found = { plane: CFrame, parts: { BasePart }, sides: { surface.Side } }
@@ -90,7 +91,8 @@ const function rayParams(filter: Filter, exclude: { Instance }): RaycastParams
   const params = RaycastParams.new()
 
   params.CollisionGroup = filter.group
-  params.RespectCanCollide = filter.respectCanCollide
+  -- `cast` passes through the parts with CanCollide off itself, as it cracks one that lies on the ground
+  params.RespectCanCollide = false
   params.IgnoreWater = true
 
   if filter.mode == "Include Tag" then
@@ -110,10 +112,21 @@ const function rayParams(filter: Filter, exclude: { Instance }): RaycastParams
   return params
 end
 
--- the first part down a ray a crack can land on, stepping past invisible parts and characters
-const function cast(origin: Vector3, direction: Vector3, params: RaycastParams): RaycastResult?
+-- whether the ground a ray met at `point` lies against a part it passed through: a road with CanCollide off laid on
+-- a baseplate, not a grate or a trigger over the ground
+const function lyingOn(part: BasePart, point: Vector3): boolean
+  const at = part.CFrame:PointToObjectSpace(point)
+  const half = part.Size / 2 + Vector3.one * LYING
+
+  return math.abs(at.X) <= half.X and math.abs(at.Y) <= half.Y and math.abs(at.Z) <= half.Z
+end
+
+-- the first part down a ray a crack can land on, stepping past invisible parts and characters, and with `solid` past
+-- parts with CanCollide off, unless an opaque one lies on the ground under it: that one is what is seen
+const function cast(origin: Vector3, direction: Vector3, params: RaycastParams, solid: boolean): RaycastResult?
   local from = origin
   local left = direction.Magnitude
+  local lying = nil :: RaycastResult?
   const way = direction.Unit
 
   for _ = 1, STEPS do
@@ -124,9 +137,18 @@ const function cast(origin: Vector3, direction: Vector3, params: RaycastParams):
     end
 
     const part = hit.Instance
+    const seen = part:IsA("Terrain") or (part.Transparency < 1 and not inCharacter(part))
 
-    if part:IsA("Terrain") or (part.Transparency < 1 and not inCharacter(part)) then
+    if seen and not (solid and not part.CanCollide) then
+      if lying and lyingOn(lying.Instance :: BasePart, hit.Position) then
+        return lying
+      end
+
       return hit
+    end
+
+    if seen and part.Transparency == 0 then
+      lying = hit
     end
 
     const moved = (hit.Position - from).Magnitude + 0.01
@@ -226,14 +248,14 @@ const FACES = {
   { Enum.NormalId.Back, "BackSurface" },
 }
 
--- whether a face that can be seen has studs or another surface a cut drops: every face but the one under the top
+-- whether a face that can be seen draws studs or another surface a cut drops: every face but the one under the top
 const function surfaced(part: BasePart, axis: Vector3): boolean
   for _, face in FACES do
     if Vector3.FromNormalId(face[1]):Dot(axis) < -0.5 then
       continue
     end
 
-    if (part :: any)[face[2]] ~= Enum.SurfaceType.Smooth then
+    if surface.draws((part :: any)[face[2]].Name, part.Material.Name) then
       return true
     end
   end
@@ -251,7 +273,7 @@ function floors.find(
   exclude: { Instance }
 ): (Found?, string?)
   const params = rayParams(filter, exclude)
-  const hit = cast(origin, Vector3.new(0, -range, 0), params)
+  const hit = cast(origin, Vector3.new(0, -range, 0), params, filter.respectCanCollide)
 
   if hit == nil then
     return nil, "there is no ground under it within Range"
@@ -281,12 +303,14 @@ function floors.find(
   right = (right - up * right:Dot(up)).Unit
 
   const plane = CFrame.fromMatrix(hit.Position, right, up)
+  -- a crack on a part with CanCollide off takes in its like beside it
+  const solid = filter.respectCanCollide and part.CanCollide
   const parts = { part }
   const sides = { sideOf(part, plane, axis) }
   const overlap = OverlapParams.new()
 
   overlap.CollisionGroup = params.CollisionGroup
-  overlap.RespectCanCollide = params.RespectCanCollide
+  overlap.RespectCanCollide = solid
   overlap.FilterType = params.FilterType
   overlap.FilterDescendantsInstances = params.FilterDescendantsInstances
 
@@ -318,7 +342,7 @@ function floors.find(
   -- a cut drops studs and other surfaces, and the chunks' outline is too jagged to draw round with plain parts
   for i, p in parts do
     if surfaced(p, sides[i].axis) then
-      return nil, `{p.Name} has studs or another surface, which a cut would lose`
+      return nil, `{p.Name} shows studs, welds or hinges on its surfaces, which a cut would lose`
     end
   end
 
@@ -342,7 +366,7 @@ function floors.find(
       -- from high enough over the plane that a top rising away from the hit is met from above, and down as far
       -- under it, so one falling away is met too
       const height = math.max(4, reach * ring)
-      const ray = cast(plane * Vector3.new(x, height, z), -up * (2 * height), params)
+      const ray = cast(plane * Vector3.new(x, height, z), -up * (2 * height), params, solid)
       const off = if ray then plane:PointToObjectSpace(ray.Position).Y else -math.huge
 
       if ray and isFloor[ray.Instance] and math.abs(off) > ON_PLANE then
@@ -457,117 +481,96 @@ const function subtract(source: BasePart, cutters: { BasePart }): (BasePart | fa
   return holed
 end
 
--- a wide block floor with every hole cut out, as a Folder of the tiles the cutters reach, each cut on its own, and
--- parts for the rest, a row's untouched tiles as one, every row with none as one. nil when a cut failed
-const function tiled(floor: Part, cutters: { BasePart }): Folder?
-  const size = floor.Size
-  const across, down = math.max(math.ceil(size.X / TILE), 1), math.max(math.ceil(size.Z / TILE), 1)
-  const w, d = size.X / across, size.Z / down
-  -- each cutter's middle in the floor's space and how far it reaches
-  const marks = {}
+-- how many studs the floor's material pattern repeats over, or nil when that is not known: a built-in material's,
+-- and an Organic variant's, which does not repeat on its tile (measured 2026-12-07)
+const function period(floor: BasePart): number?
+  const ok, variant = pcall(function()
+    const name = if floor.MaterialVariant ~= ""
+      then floor.MaterialVariant
+      else MaterialService:GetBaseMaterialOverride(floor.Material)
 
-  for _, cutter in cutters do
-    table.insert(marks, {
-      at = floor.CFrame:PointToObjectSpace(cutter.ExtentsCFrame.Position),
-      reach = cutter.ExtentsSize.Magnitude / 2 + 1,
-      cutter = cutter,
-    })
+    return MaterialService:GetMaterialVariant(floor.Material, name)
+  end)
+
+  if not ok or variant == nil or variant.MaterialPattern ~= Enum.MaterialPattern.Regular then
+    return nil
   end
 
+  return variant.StudsPerTile
+end
+
+-- a block floor with every hole cut out, as a Folder of one piece cut from the floor over the holes and plain parts
+-- for the rest, laid out by `surface.span` so each draws the floor's material pattern where the floor does. plain
+-- parts overlap where they meet, as each must end on the floor's +X and +Z edges or on the pattern; two that do
+-- draw as one (measured 2026-12-07). nil when the cut failed
+const function split(floor: Part, cutters: { BasePart }): Folder?
+  const half = floor.Size / 2
+  local x0, x1, z0, z1 = math.huge, -math.huge, math.huge, -math.huge
+
+  for _, cutter in cutters do
+    const at = floor.CFrame:PointToObjectSpace(cutter.ExtentsCFrame.Position)
+    const reach = cutter.ExtentsSize.Magnitude / 2 + 1
+
+    x0, x1 = math.min(x0, at.X - reach), math.max(x1, at.X + reach)
+    z0, z1 = math.min(z0, at.Z - reach), math.max(z1, at.Z + reach)
+  end
+
+  const repeats = period(floor)
+  const left, right = surface.span(half.X, x0, x1, repeats)
+  const back, front = surface.span(half.Z, z0, z1, repeats)
   const folder = Instance.new("Folder")
 
   folder.Name = floor.Name
   folder.Archivable = false
 
-  -- a part of the floor's own over local x0..x1 and z0..z1, its pattern going on from the floor's
-  const function plain(x0: number, x1: number, z0: number, z1: number)
+  -- a part of the floor's own over local fromX..toX and fromZ..toZ
+  const function plain(fromX: number, toX: number, fromZ: number, toZ: number)
+    if toX - fromX < THIN or toZ - fromZ < THIN then
+      return
+    end
+
     const part = floors.source(floor)
 
-    part.Size = Vector3.new(x1 - x0, size.Y, z1 - z0)
-    part.CFrame = floor.CFrame * CFrame.new((x0 + x1) / 2, 0, (z0 + z1) / 2)
-    dress(floor, part, Vector3.new(x1, 0, z1))
+    part.Size = Vector3.new(toX - fromX, floor.Size.Y, toZ - fromZ)
+    part.CFrame = floor.CFrame * CFrame.new((fromX + toX) / 2, 0, (fromZ + toZ) / 2)
+    dress(floor, part, Vector3.new(toX, 0, toZ))
     shell(part, folder)
   end
 
-  local clear = nil
+  plain(-half.X, half.X, -half.Z, back)
+  plain(-half.X, left, back, half.Z)
+  plain(right, half.X, back, half.Z)
+  plain(-half.X, half.X, front, half.Z)
 
-  for row = 1, down do
-    const z0, z1 = -size.Z / 2 + (row - 1) * d, -size.Z / 2 + row * d
-    local run = nil
-    local touched = false
-
-    for col = 1, across do
-      const x0, x1 = -size.X / 2 + (col - 1) * w, -size.X / 2 + col * w
-      const near = {}
-
-      for _, mark in marks do
-        const dx = math.max(x0 - mark.at.X, 0, mark.at.X - x1)
-        const dz = math.max(z0 - mark.at.Z, 0, mark.at.Z - z1)
-
-        if dx * dx + dz * dz < mark.reach * mark.reach then
-          table.insert(near, mark.cutter)
-        end
-      end
-
-      if #near == 0 then
-        run = run or x0
-
-        continue
-      end
-
-      touched = true
-
-      if run then
-        plain(run, x0, z0, z1)
-        run = nil
-      end
-
-      const tile = floors.source(floor)
-
-      tile.Size = Vector3.new(w, size.Y, d)
-      tile.CFrame = floor.CFrame * CFrame.new((x0 + x1) / 2, 0, (z0 + z1) / 2)
-
-      const holed = subtract(tile, near)
-
-      tile:Destroy()
-
-      if holed == nil then
-        folder:Destroy()
-
-        return nil
-      end
-
-      if holed then
-        dress(floor, holed, floor.CFrame:PointToObjectSpace(holed.ExtentsCFrame.Position))
-        shell(holed, folder)
-      end
-    end
-
-    if not touched then
-      clear = clear or z0
-
-      continue
-    end
-
-    if clear then
-      plain(-size.X / 2, size.X / 2, clear, z0)
-      clear = nil
-    end
-
-    if run then
-      plain(run, size.X / 2, z0, z1)
-    end
+  if right - left < THIN or front - back < THIN then
+    return folder
   end
 
-  if clear then
-    plain(-size.X / 2, size.X / 2, clear, size.Z / 2)
+  const piece = floors.source(floor)
+
+  piece.Size = Vector3.new(right - left, floor.Size.Y, front - back)
+  piece.CFrame = floor.CFrame * CFrame.new((left + right) / 2, 0, (back + front) / 2)
+
+  const holed = subtract(piece, cutters)
+
+  piece:Destroy()
+
+  if holed == nil then
+    folder:Destroy()
+
+    return nil
+  end
+
+  if holed then
+    dress(floor, holed, floor.CFrame:PointToObjectSpace(holed.ExtentsCFrame.Position))
+    shell(holed, folder)
   end
 
   return folder
 end
 
 -- the floor with every hole cut out of it, or nil when the cut failed. a cut that takes the whole floor answers
--- an empty Folder, and a wide block floor answers a Folder of tiles
+-- an empty Folder, and an upright block floor answers a Folder of its pieces
 const function cut(floor: BasePart, holes: { Hole }): Instance?
   const cutters = {}
 
@@ -575,13 +578,8 @@ const function cut(floor: BasePart, holes: { Hole }): Instance?
     table.move(hole.cutters, 1, #hole.cutters, #cutters + 1, cutters)
   end
 
-  if
-    floor:IsA("Part")
-    and floor.Shape == Enum.PartType.Block
-    and math.abs(floor.CFrame.UpVector.Y) > 0.99
-    and math.max(floor.Size.X, floor.Size.Z) > TILE_OVER
-  then
-    return tiled(floor, cutters)
+  if floor:IsA("Part") and floor.Shape == Enum.PartType.Block and math.abs(floor.CFrame.UpVector.Y) > 0.99 then
+    return split(floor, cutters)
   end
 
   const source = floors.source(floor)

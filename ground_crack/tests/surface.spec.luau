@@ -71,3 +71,69 @@ describe("surface.clip", function()
     expect(math.abs(area(xs, zs) - 4) < 1e-6).toBe(true)
   end)
 end)
+
+describe("surface.draws", function()
+  test("draws a texture on Plastic only and a knob on any material", function()
+    expect(surface.draws("Studs", "Plastic")).toBe(true)
+    expect(surface.draws("Glue", "Plastic")).toBe(true)
+    expect(surface.draws("Studs", "SmoothPlastic")).toBe(false)
+    expect(surface.draws("Inlet", "Concrete")).toBe(false)
+    expect(surface.draws("Hinge", "SmoothPlastic")).toBe(true)
+    expect(surface.draws("SteppingMotor", "Neon")).toBe(true)
+  end)
+
+  test("draws nothing for a smooth face", function()
+    expect(surface.draws("Smooth", "Plastic")).toBe(false)
+    expect(surface.draws("SmoothNoOutlines", "Plastic")).toBe(false)
+  end)
+end)
+
+describe("surface.span", function()
+  -- whether a number of studs is a whole number of periods
+  const function onPattern(studs: number, period: number): boolean
+    const share = studs / period
+
+    return math.abs(share - math.round(share)) < 1e-6
+  end
+
+  test("starts on the pattern and puts its middle on it", function()
+    const first, last = surface.span(1024, 290, 410, 25)
+
+    expect(first).toBe(274)
+    expect(last).toBe(424)
+    expect(onPattern(1024 - first, 25)).toBe(true)
+    expect(onPattern(1024 - (first + last) / 2, 25)).toBe(true)
+  end)
+
+  test("holds the holes for any period", function()
+    for _, period in { 4, 10, 25, 33.5, 100 } do
+      for _, hole in { { -1000, -990 }, { -3, 3 }, { 600, 700 }, { 1000, 1020 } } do
+        const first, last = surface.span(1024, hole[1], hole[2], period)
+
+        expect(first <= hole[1] and last >= hole[2]).toBe(true)
+        expect(first >= -1024 and last <= 1024).toBe(true)
+        expect(first == -1024 or onPattern(1024 - first, period)).toBe(true)
+        expect(onPattern(1024 - (first + last) / 2, period) or (first == -1024 and last == 1024)).toBe(true)
+      end
+    end
+  end)
+
+  test("reaches the floor's edge when the period is unknown", function()
+    local first, last = surface.span(1024, 290, 410, nil)
+
+    expect(first).toBe(-1024)
+    expect(last).toBe(410)
+
+    first, last = surface.span(50, -80, 80, nil)
+
+    expect(first).toBe(-50)
+    expect(last).toBe(50)
+  end)
+
+  test("takes the whole axis when no span fits", function()
+    const first, last = surface.span(100, -95, 95, 30)
+
+    expect(first).toBe(-100)
+    expect(last).toBe(100)
+  end)
+end)
