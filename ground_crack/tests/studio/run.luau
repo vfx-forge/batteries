@@ -12,6 +12,9 @@ const run = {}
 -- hold, then Duration 1.6, Out 0.9 and the settle
 const MID = 1.2
 const AFTER = 3.9
+-- seconds from the first floor hidden to the shot of the open crack, and the most a crack may take to open
+const OPEN = 0.9
+const OPENING = 10
 -- the gray-level change that counts a pixel as changed, and what a pass allows: a mean change and a share of pixels
 -- changed, away from the crack while it plays and anywhere once it has healed; and the least mean change over the
 -- crack that shows it played
@@ -28,6 +31,28 @@ const FOOTPRINT_HEIGHT = 6
 -- the samples along each side of a floor's top that look for gaps and overlaps in its cut copy
 const TILE_SAMPLES = 48
 const WARNING = "GroundCrack cannot play here"
+
+-- the os.clock at which the cell's crack hid its first floor, waiting up to OPENING for it; `started` when the crack
+-- is refused or never opens
+const function open(cell: scenarios.Cell, mark: number, started: number): number
+  while os.clock() - started < OPENING do
+    for _, d in (cell.scope or cell.model):GetDescendants() do
+      if d:IsA("BasePart") and d.LocalTransparencyModifier >= 1 and d.Name ~= "Holder" then
+        return os.clock()
+      end
+    end
+
+    for i, entry in LogService:GetLogHistory() do
+      if i > mark and string.find(entry.message, WARNING, 1, true) then
+        return started
+      end
+    end
+
+    task.wait()
+  end
+
+  return started
+end
 
 export type Progress = { done: number, total: number, results: { Result }?, report: string? }
 
@@ -202,16 +227,24 @@ const function play(api: any, cell: scenarios.Cell, post: string?): Result
 
   api.emit(cell.attachment)
 
-  while os.clock() - started < MID do
+  -- a crack over many floors opens late, as each is cut on its own: the shots wait on the first floor hidden
+  const opened = open(cell, mark, started)
+
+  while os.clock() < math.max(started + MID, opened + OPEN) do
     task.wait()
   end
+
+  const late = os.clock() - started - MID
 
   const during = capture.shot()
   const floors = {}
 
   for _, d in (cell.scope or cell.model):GetDescendants() do
     if d:IsA("BasePart") and d.LocalTransparencyModifier >= 1 and d.Name ~= "Holder" then
-      table.insert(result.hidden, d.Name)
+      if not table.find(result.hidden, d.Name) then
+        table.insert(result.hidden, d.Name)
+      end
+
       table.insert(floors, d)
     end
   end
@@ -228,9 +261,22 @@ const function play(api: any, cell: scenarios.Cell, post: string?): Result
     end
   end
 
-  result.tiling = if #tiles > 0 then table.concat(tiles, "; ") else "-"
+  -- many floors read as one line: ok when every one is
+  if #tiles > 4 then
+    local bad = 0
 
-  while os.clock() - started < AFTER do
+    for _, read in tiles do
+      if not string.find(read, " ok$") and read ~= "ok" then
+        bad += 1
+      end
+    end
+
+    result.tiling = if bad == 0 then `{#tiles} ok` else `{bad} of {#tiles} with gaps or overlaps`
+  else
+    result.tiling = if #tiles > 0 then table.concat(tiles, "; ") else "-"
+  end
+
+  while os.clock() - started < AFTER + late do
     task.wait()
   end
 
@@ -312,7 +358,7 @@ function run.report(results: { Result }): string
         r.awayShare,
         r.heal,
         r.healShare,
-        table.concat(r.hidden, ","),
+        if #r.hidden > 4 then `{#r.hidden} floors` else table.concat(r.hidden, ","),
         r.tiling,
         r.warning,
         r.note

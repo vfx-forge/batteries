@@ -495,8 +495,9 @@ const BUILDERS: { { name: string, build: (o: Vector3, m: Model) -> any } } = {
     build = function(o, m)
       slab(m, "Ground", o.X, o.Z, 0, Vector3.new(80, 4, 80))
 
-      for i = 1, 30 do
-        part(m, `Trigger{i}`, Vector3.new(20, 0.5, 20), CFrame.new(o.X, 1 + i * 0.6, o.Z), {
+      -- more than a ray once stepped past before it gave up
+      for i = 1, 120 do
+        part(m, `Trigger{i}`, Vector3.new(20, 0.1, 20), CFrame.new(o.X, 1 + i * 0.15, o.Z), {
           CanCollide = false,
           Transparency = 1,
         })
@@ -545,6 +546,141 @@ const BUILDERS: { { name: string, build: (o: Vector3, m: Model) -> any } } = {
         expect = "known",
         note = "a copy of a part draws a built-in material's grain anew, so a cracked Slate or Grass floor's grain changes while it plays",
       }
+    end,
+  },
+  {
+    name = "upside_down_texture",
+    build = function(o, m)
+      const floor = part(m, "Floor", Vector3.new(120, 4, 120), CFrame.new(o.X, -2, o.Z) * CFrame.Angles(math.pi, 0, 0))
+
+      texture(floor, Enum.NormalId.Bottom, 8, 0.3)
+
+      return { at = o, expect = "refuse", warns = "only a Top's" }
+    end,
+  },
+  {
+    name = "tiles",
+    build = function(o, m)
+      -- a fissure across a floor of 4 stud tiles, each its own part, which once read as covered and broke in patches.
+      -- each tile is cut on its own, so the crack opens seconds late: 3.2 s for 35 tiles of 3 studs
+      for i = -8, 8 do
+        for j = -8, 8 do
+          slab(m, `Tile{i}_{j}`, o.X + i * 4, o.Z + j * 4, 0, Vector3.new(4, 1, 4), {
+            Color = if (i + j) % 2 == 0 then Color3.fromRGB(170, 170, 160) else Color3.fromRGB(120, 120, 115),
+          })
+        end
+      end
+
+      return {
+        at = o + Vector3.new(-12, 0, -2),
+        attrs = { Style = "Fissure", Direction = Vector3.new(1, 0, 0.2), Length = 26 },
+        center = o,
+        radius = 18,
+        expect = "crack",
+      }
+    end,
+  },
+  {
+    name = "wide_street",
+    build = function(o, m)
+      -- a narrow sidewalk in a wide crack, which once fell between the samples that looked for what covers it
+      slab(m, "Road", o.X - 30, o.Z, 0, Vector3.new(60, 2, 300), { Color = Color3.fromRGB(60, 60, 66) })
+      slab(m, "Sidewalk", o.X + 5, o.Z, 0.5, Vector3.new(10, 2.5, 300), {
+        Material = Enum.Material.Plastic,
+        MaterialVariant = variant(),
+      })
+      slab(m, "Grass", o.X + 60, o.Z, 0.2, Vector3.new(100, 2, 300), { Color = Color3.fromRGB(80, 140, 60) })
+
+      return {
+        at = o + Vector3.new(-8, 0, 0),
+        attrs = { Radius = 60 },
+        expect = "crack",
+        hides = { "Road", "Sidewalk", "Grass" },
+      }
+    end,
+  },
+  {
+    name = "props",
+    build = function(o, m)
+      -- a crate, a bench and a rock on the floor within the crack: each is let be, and none stops it
+      slab(m, "Ground", o.X, o.Z, 0, Vector3.new(120, 4, 120), {
+        Material = Enum.Material.Plastic,
+        MaterialVariant = variant(),
+      })
+      slab(m, "Crate", o.X + 6, o.Z - 5, 2, Vector3.new(3, 2, 3), { Color = Color3.fromRGB(150, 110, 60) })
+      slab(m, "Seat", o.X - 7, o.Z + 4, 1.6, Vector3.new(6, 0.3, 1.6), { Color = Color3.fromRGB(120, 80, 50) })
+      slab(m, "Studded", o.X - 3, o.Z - 8, 1.2, Vector3.new(2, 1.2, 2), {
+        Material = Enum.Material.Plastic,
+        TopSurface = Enum.SurfaceType.Studs,
+        FrontSurface = Enum.SurfaceType.Studs,
+      })
+
+      const mesh = AssetService:CreateEditableMesh()
+      const base = {}
+
+      for k = 0, 5 do
+        const angle = k * math.pi / 3
+
+        table.insert(base, mesh:AddVertex(Vector3.new(math.cos(angle) * 0.5, -0.5, math.sin(angle) * 0.5)))
+      end
+
+      const tip = mesh:AddVertex(Vector3.new(0.1, 0.5, -0.05))
+      const bottom = mesh:AddVertex(Vector3.new(0, -0.5, 0))
+
+      for k = 1, 6 do
+        const nextK = k % 6 + 1
+
+        mesh:AddTriangle(base[k], tip, base[nextK])
+        mesh:AddTriangle(base[nextK], bottom, base[k])
+      end
+
+      const rock = AssetService:CreateMeshPartAsync(Content.fromObject(mesh))
+
+      rock.Name = "Rock"
+      rock.Anchored = true
+      rock.Size = Vector3.new(4, 1.8, 4)
+      rock.CFrame = CFrame.new(o.X + 8, 0.9, o.Z + 7)
+      rock.Color = Color3.fromRGB(110, 105, 100)
+      rock.Parent = m
+
+      return { at = o, expect = "crack", hides = { "Ground" } }
+    end,
+  },
+  {
+    name = "rock_on_plank",
+    build = function(o, m)
+      -- a rock that cannot be cracked, on a plank lying on the ground: the plank breaks, and the ground it covers
+      -- across the crack is let be
+      slab(m, "Ground", o.X, o.Z, 0, Vector3.new(120, 4, 120))
+      slab(m, "Plank", o.X, o.Z, 0.5, Vector3.new(60, 0.5, 60), {
+        CanCollide = false,
+        Color = Color3.fromRGB(150, 110, 70),
+      })
+      part(m, "Rock", Vector3.new(4, 4, 4), CFrame.new(o.X, 2.5, o.Z), {
+        Shape = Enum.PartType.Ball,
+        CanCollide = false,
+      })
+
+      return { at = o + Vector3.new(0, 4.5, 0), expect = "crack", hides = { "Plank" } }
+    end,
+  },
+  {
+    name = "curb_decal",
+    build = function(o, m)
+      -- a curb with a Decal on its side, which a hole through that side would leave hanging over it
+      slab(m, "Road", o.X - 30, o.Z, 0, Vector3.new(60, 2, 120), { Color = Color3.fromRGB(60, 60, 66) })
+
+      const curb = slab(m, "Curb", o.X + 30, o.Z, 1, Vector3.new(60, 3, 120), {
+        Material = Enum.Material.Plastic,
+        MaterialVariant = variant(),
+      })
+      const decal = Instance.new("Decal")
+
+      decal.Texture = GRID
+      decal.Face = Enum.NormalId.Left
+      decal.Parent = curb
+
+      return { at = o + Vector3.new(-3, 0, 0), expect = "crack", hides = { "Road", "Curb" } }
     end,
   },
   {
