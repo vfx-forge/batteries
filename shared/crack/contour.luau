@@ -9,17 +9,25 @@ const CELL = 0.15
 const MESH_MIN_WIDTH = 0.3
 const MAX_VERTICES = 4000
 const TOLERANCE = 0.03
-const STRIP_STEP = 1
+-- a strip's straight runs stray no further than this from the path the mask is traced along, which is open only
+-- MESH_MIN_WIDTH / 2 either side of it: kept a point every base unit, a wobbling thin crack strayed 0.48 and left
+-- the mask open over bare ground in dashes
+const STRIP_TOLERANCE = 0.03
+-- the most it strays when a crack is over the vertex budget
+const MAX_STRIP_TOLERANCE = 0.12
 -- a strip starts this far outside the wide slits, so its invisible back faces never cut into a wide wall
 const STRIP_CLEARANCE = 0.5 * CELL
--- holes smaller than this are slivers between main cracks converging on the hub, not plates: left out
-const MIN_HOLE_AREA = 0.5
+-- holes smaller than this are the trace's noise, not plates: left out. a plate pinched off between two cracks
+-- converging on the hub was left out too while this was 0.5, and both the walls and the mask left it open, a pit
+-- down to the slits' bottoms with a straight cut where the plate was pinched off (measured 2026-12-07)
+const MIN_HOLE_AREA = CELL * CELL
 
 -- the rim around a wide slit (or around a plate the slits enclose, a hole) with, for every rim point, the
 -- centerline point it hangs over, the width there and the time the crack reaches it
 export type Loop = { rim: { Vector2 }, c: { Vector2 }, w: { number }, t: { number }, hole: boolean }
--- a thin crack along its centerline
-export type Strip = { c: { Vector2 }, w: { number }, t: { number }, nrm: { Vector2 } }
+-- a thin crack along its centerline; `free` says whether its first and its last end are a tip the mask rounds off,
+-- or where it runs on into a slit or the strip it grows from
+export type Strip = { c: { Vector2 }, w: { number }, t: { number }, nrm: { Vector2 }, free: { boolean } }
 export type Shapes = { loops: { Loop }, strips: { Strip }, mask: mask.Mesh, vertexCount: number }
 
 type Piece = { a: Vector2, b: Vector2, wa: number, wb: number, ta: number, tb: number }
@@ -172,14 +180,89 @@ const function dress(grid: Grid, pieces: { Piece }, rim: { Vector2 }, hole: bool
   return loop
 end
 
--- thin stretches of each path, every `step` along it, from where they leave the wide slits and the strips before them
-const function strips(net: any, grid: Grid, step: number): { Strip }
+-- how far along the segment from `a`, inside the wide slits, to `b` its centerline leaves them
+const function exit(grid: Grid, a: Vector2, b: Vector2): number
+  if mask.sample(grid, a.X, a.Y) > 0 then
+    return 0
+  end
+
+  local inside, outside = 0, 1
+
+  for _ = 1, 12 do
+    const f = (inside + outside) / 2
+    const p = a:Lerp(b, f)
+
+    if mask.sample(grid, p.X, p.Y) > 0 then
+      outside = f
+    else
+      inside = f
+    end
+  end
+
+  return outside
+end
+
+-- which of `points` a polyline straying at most `tolerance` from them, and from their `widths`, keeps, its ends always
+const function keep(points: { Vector2 }, widths: { number }, tolerance: number): { boolean }
+  const count = #points
+  const kept = table.create(count, false)
+  const stack = { 1, count }
+
+  kept[1], kept[count] = true, true
+
+  while #stack > 0 do
+    const last = table.remove(stack) :: number
+    const first = table.remove(stack) :: number
+    const a, b = points[first], points[last]
+    const ab = b - a
+    const ll = ab:Dot(ab)
+    local worst, worstD = nil, tolerance
+
+    for k = first + 1, last - 1 do
+      const ap = points[k] - a
+      const f = if ll > 1e-12 then math.clamp(ap:Dot(ab) / ll, 0, 1) else 0
+      const d =
+        math.max((ap - ab * f).Magnitude, math.abs(widths[k] - widths[first] - (widths[last] - widths[first]) * f))
+
+      if d > worstD then
+        worst, worstD = k, d
+      end
+    end
+
+    if worst then
+      kept[worst] = true
+      table.insert(stack, first)
+      table.insert(stack, worst)
+      table.insert(stack, worst)
+      table.insert(stack, last)
+    end
+  end
+
+  return kept
+end
+
+-- thin stretches of each path, from where they leave the wide slits, joined to what they grow from: each started at
+-- the first of the path's samples clear of the slits and of the strips before it, about 0.5 apart, and stood a gap of
+-- bare ground short of the slit or the strip it grew from (measured 2026-12-07). where two thin cracks leave one
+-- point, their strips overlap there, as their walls meet
+const function strips(net: any, grid: Grid, tolerance: number): { Strip }
   const out: { Strip } = {}
 
-  const function insideStrip(p: Vector2): boolean
-    for _, s in out do
-      for i, c in s.c do
-        if (p - c).Magnitude < s.w[i] / 2 + STRIP_CLEARANCE then
+  -- a wide slit lies under `p`, or another path runs through it, so a strip ending there runs on into it
+  const function joined(p: Vector2, path: any): boolean
+    if mask.sample(grid, p.X, p.Y) <= 0 then
+      return true
+    end
+
+    for _, other in net.paths do
+      if other == path then
+        continue
+      end
+
+      for _, q in other.points do
+        const dx, dy = q.X - p.X, q.Y - p.Y
+
+        if dx * dx + dy * dy < 1e-10 then
           return true
         end
       end
@@ -191,9 +274,10 @@ const function strips(net: any, grid: Grid, step: number): { Strip }
   for _, path in net.paths do
     local i = 1
     const count = #path.points
+    const points, widths, times = path.points, path.widths, path.t
 
     while i <= count do
-      if path.widths[i] >= MESH_MIN_WIDTH then
+      if widths[i] >= MESH_MIN_WIDTH then
         i += 1
         continue
       end
@@ -201,39 +285,75 @@ const function strips(net: any, grid: Grid, step: number): { Strip }
       -- one run of thin samples
       local j = i
 
-      while j < count and path.widths[j + 1] < MESH_MIN_WIDTH do
+      while j < count and widths[j + 1] < MESH_MIN_WIDTH do
         j += 1
       end
 
       local s = i
 
       while s <= j do
-        const p = path.points[s]
+        const p = points[s]
 
-        if mask.sample(grid, p.X, p.Y) > STRIP_CLEARANCE and not insideStrip(p) then
+        if mask.sample(grid, p.X, p.Y) > STRIP_CLEARANCE then
           break
         end
 
         s += 1
       end
 
-      const strip: Strip = { c = {}, w = {}, t = {}, nrm = {} }
-      local travelled = math.huge
-
-      for k = s, j do
-        if k > s then
-          travelled += (path.points[k] - path.points[k - 1]).Magnitude
-        end
-
-        if travelled >= step or k == j then
-          table.insert(strip.c, path.points[k])
-          table.insert(strip.w, path.widths[k])
-          table.insert(strip.t, path.t[k])
-          travelled = 0
-        end
+      if s > j then
+        i = j + 1
+        continue
       end
 
-      if #strip.c >= 2 then
+      const c, w, t = {}, {}, {}
+
+      const function add(from: number, to: number, f: number)
+        const p = points[from]:Lerp(points[to], f)
+
+        if #c > 0 and (p - c[#c]).Magnitude < 1e-4 then
+          return
+        end
+
+        table.insert(c, p)
+        table.insert(w, widths[from] + (widths[to] - widths[from]) * f)
+        table.insert(t, times[from] + (times[to] - times[from]) * f)
+      end
+
+      -- the sample before lies in a slit: the strip starts where the path leaves it
+      if s > 1 then
+        add(s - 1, s, exit(grid, points[s - 1], points[s]))
+      end
+
+      for k = s, j do
+        add(k, k, 0)
+      end
+
+      -- the run stops where the path widens into a slit again: it ends at that slit's rim
+      const widens = j < count
+
+      if widens then
+        add(j + 1, j, exit(grid, points[j + 1], points[j]))
+      end
+
+      if #c >= 2 then
+        const kept = keep(c, w, tolerance)
+        const strip: Strip = {
+          c = {},
+          w = {},
+          t = {},
+          nrm = {},
+          free = { s == 1 and not joined(c[1], path), not widens and not joined(c[#c], path) },
+        }
+
+        for k, p in c do
+          if kept[k] then
+            table.insert(strip.c, p)
+            table.insert(strip.w, w[k])
+            table.insert(strip.t, t[k])
+          end
+        end
+
         for k in strip.c do
           const d = strip.c[math.min(k + 1, #strip.c)] - strip.c[math.max(k - 1, 1)]
 
@@ -270,11 +390,11 @@ function contour.build(net: any, half: number): Shapes
   -- the slivers the walls leave out stay open in the mask too, or they would stand in the slit as specks of surface
   const plane = mask.build(stamp(maskPieces(net), net.extent), half, MIN_HOLE_AREA)
 
-  -- over the vertex budget, coarser rims first, then sparser strips
-  local tolerance, step = TOLERANCE, STRIP_STEP
+  -- over the vertex budget, coarser rims first, then coarser strips
+  local tolerance, stripTolerance = TOLERANCE, STRIP_TOLERANCE
 
   while true do
-    const loops, thin = {}, strips(net, grid, step)
+    const loops, thin = {}, strips(net, grid, stripTolerance)
     local count = 0
 
     for _, r in raw do
@@ -294,10 +414,10 @@ function contour.build(net: any, half: number): Shapes
       return { loops = loops, strips = thin, mask = plane, vertexCount = count }
     end
 
-    if tolerance < 0.25 or step >= 2 then
+    if tolerance < 0.25 or stripTolerance >= MAX_STRIP_TOLERANCE then
       tolerance *= 2
     else
-      step = 2
+      stripTolerance *= 2
     end
   end
 end

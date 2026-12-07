@@ -11,8 +11,9 @@ const CAP_REACH = 6
 -- how far the backing lies under the deepest floor, in base units, so the two never fight
 const BACKING_GAP = 0.02
 const BACKING_SIDES = 16
--- how far past a rim's fully open place its lid reaches, in base units: the mask is traced on a grid of 0.15, so its
--- outline can lie a cell outside the rim
+-- how far past a rim's fully open place its lid reaches while the rim is shut, in base units: the mask is traced on a
+-- grid of 0.15, so its outline can lie a cell outside the rim. it draws in as the rim opens: kept fully open, it hid
+-- the start of every thin crack running on from a slit's end, a gap of bare ground (measured 2026-12-07)
 const LID_PAD = 0.2
 -- the mask opens a thin crack at least 0.3 wide whatever its walls' width, so a lid reaches at least half that
 const LID_MIN_HALF = 0.15
@@ -76,7 +77,7 @@ const function walls(em: EditableMesh, shapes: any, maxT: number, frame: Frame)
     backing = {} :: { number },
     lids = {} :: { Lid },
     lidQuads = {} :: { { number } },
-    reach = math.min(crack_mesh.extent(shapes), CAP_REACH) + 1,
+    reach = crack_mesh.extent(shapes) + 1,
     rimColor = rimColor,
     floorColor = floorColor,
     last = nil :: Frame?,
@@ -197,13 +198,14 @@ const function walls(em: EditableMesh, shapes: any, maxT: number, frame: Frame)
       lidQuad(rightLids[k], rightLids[k + 1])
     end
 
-    -- the mask rounds a strip's ends past its last points, so each end has a lid of its own reaching on along it
+    -- the mask rounds a strip's free ends past its last points, so each has a lid of its own reaching on along it.
+    -- an end joined to a slit or a strip takes none: its lid hid the start of whatever it runs on into
     if n >= 2 then
-      for _, ends in { { 1, 2 }, { n, n - 1 } } do
+      for e, ends in { { 1, 2 }, { n, n - 1 } } do
         const k, inside = ends[1], ends[2]
         const along = strip.c[k] - strip.c[inside]
 
-        if along.Magnitude > 1e-6 then
+        if strip.free[e] and along.Magnitude > 1e-6 then
           const tip = lid(strip.c[k], along.Unit * strip.w[k] / 2, strip.t[k], false)
 
           lidQuad(leftLids[k], tip)
@@ -269,9 +271,10 @@ const function walls(em: EditableMesh, shapes: any, maxT: number, frame: Frame)
 
   const floorColors = { floorColor, floorColor, floorColor }
 
-  -- an opaque plane just under the deepest floor: where the fanned caps meet the skirts their edges do not share
-  -- vertices, and the seams let the world behind the window show through as a dotted line (measured 2026-11-29).
-  -- a disc fanned from the center, as wide as the crack has opened (see place)
+  -- an opaque plane just under the deepest floor: where the fanned caps meet the skirts, and along every slit's
+  -- bottom where the walls of its two sides meet, their edges do not share vertices, and the seams let the world
+  -- behind the window show through as a dotted line (measured 2026-11-29, and 2026-12-07 past the center, where the
+  -- disc used to stop). a disc fanned from the center, as wide as the crack has opened (see place)
   const backing = self.backing
   const up = em:AddNormal(Vector3.yAxis)
 
@@ -311,7 +314,7 @@ const function lidAt(l: Lid, open: number, width: number, narrow: number, outer:
     p = l.off * (if outer then 1 else open * narrow)
   elseif outer then
     const length = l.off.Magnitude
-    const reach = math.max(length * math.max(width, 1), LID_MIN_HALF) + LID_PAD
+    const reach = math.max(length * math.max(width, 1), LID_MIN_HALF) + LID_PAD * (1 - open * math.min(width, 1))
 
     p = l.c + (if length > 1e-6 then l.off / length else Vector2.zero) * reach
   else

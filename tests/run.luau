@@ -2,6 +2,7 @@ const process = require("@lune/process")
 const harness = require("@tests/harness")
 
 require("@batteries/shared/crack/tests/mask.spec")
+require("@batteries/shared/crack/tests/contour.spec")
 require("@batteries/shared/tests/hold.spec")
 require("@batteries/lighting/tests/fog.spec")
 require("@batteries/lighting/tests/presets.spec")

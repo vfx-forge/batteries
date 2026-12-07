@@ -62,7 +62,7 @@ function codec.writeShapes(net: any, shapes: any): buffer
   size += 4
 
   for _, strip in shapes.strips do
-    size += 4 + #strip.c * 48
+    size += 8 + #strip.c * 48
   end
 
   const mesh = shapes.mask
@@ -104,6 +104,7 @@ function codec.writeShapes(net: any, shapes: any): buffer
   putU32(c, #shapes.strips)
 
   for _, strip in shapes.strips do
+    putU32(c, (if strip.free[1] then 1 else 0) + (if strip.free[2] then 2 else 0))
     putU32(c, #strip.c)
 
     for i, p in strip.c do
@@ -170,8 +171,15 @@ function codec.readShapes(b: buffer): (Net, any)
   const strips = {}
 
   for _ = 1, takeU32(c) do
+    const ends = takeU32(c)
     const n = takeU32(c)
-    const strip = { c = table.create(n), w = table.create(n), t = table.create(n), nrm = table.create(n) }
+    const strip = {
+      c = table.create(n),
+      w = table.create(n),
+      t = table.create(n),
+      nrm = table.create(n),
+      free = { ends % 2 == 1, ends // 2 == 1 },
+    }
 
     for i = 1, n do
       strip.c[i] = takeVector(c)
