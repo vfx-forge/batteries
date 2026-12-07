@@ -484,7 +484,8 @@ function chunks.build(
         entry = kept,
         rest = piece.CFrame,
         outline = outline,
-        hinge = plane * Vector3.new(plan.mx, 0, plan.mz),
+        -- on its own floor's top, so a chunk on a curb turns about its own rim and does not slide over it
+        hinge = plane * Vector3.new(plan.mx, side.lift, plan.mz),
         out = plane:VectorToWorldSpace(out),
         arrive = plan.arrive,
         leave = plan.leave,

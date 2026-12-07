@@ -42,7 +42,7 @@ Each battery is driven by a tagged instance, tuned in VFX Forge's Properties win
 
 **Vignette**: a RayValue tagged `ForgeVignette`, anywhere. Strength, Size, Soft and Color shape the shade. It shows in Studio, in the Timeline and in game, under your own UI.
 
-**Ground Crack**: an Attachment tagged `ForgeGroundCrack`, loose in the workspace or inside a part it should ride with. It breaks the floor below it within Range. Style picks a Crater, a Rise or a Fissure along Direction. It plays on flat tops of anchored parts; Terrain and slopes are refused with a warning.
+**Ground Crack**: an Attachment tagged `ForgeGroundCrack`, loose in the workspace or inside a part it should ride with. It breaks the floor below it within Range. Style picks a Crater, a Rise or a Fissure along Direction. It plays on flat faces of anchored parts, tilted ones included, and on the floors beside them up to 2 studs higher or lower; Terrain, wedge slopes, round parts and uneven mesh tops are refused with a warning.
 
 ## License
 
