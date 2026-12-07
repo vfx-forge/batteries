@@ -18,6 +18,7 @@ function look.dress(chunk: BasePart, floor: BasePart)
   chunk.MaterialVariant = floor.MaterialVariant
   chunk.Color = floor.Color
   chunk.Reflectance = floor.Reflectance
+  chunk.Transparency = floor.Transparency
   chunk.CastShadow = floor.CastShadow
 
   for _, child in floor:GetChildren() do

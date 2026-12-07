@@ -356,14 +356,15 @@ function chunks.build(
 
     -- the cutter: the cells that move, as one piece of a block from over the top down the slab's thickness, so no
     -- wall of floor stands between them. its color is the cut's walls and floor: the seams' dark
-    const key = `{thick}|{floor.Color:ToHex()}|{floor.Material.Name}`
+    const key = `{thick}|{side.lift}|{floor.Color:ToHex()}|{floor.Material.Name}`
 
     if made[key] == nil then
       made[key] = {}
 
       -- plain wedges, never mesh pieces: a cut by a mesh comes back a mesh, which the engine's occlusion culling
-      -- hides behind far smaller parts in front of it, where a union of parts draws (measured 2026-12-03)
-      const y = (ABOVE - thick) / 2
+      -- hides behind far smaller parts in front of it, where a union of parts draws (measured 2026-12-03). they
+      -- stand from over the floor's own top, which a curb or a step lifts off the plane
+      const y = side.lift + (ABOVE - thick) / 2
 
       for i, flat in flats do
         wedges(plane, flat, rims[i], y, thick + ABOVE, floor, floor.Color:Lerp(black, opts.dark), made[key])
@@ -393,7 +394,7 @@ function chunks.build(
     const sites = {}
 
     for k, i in kept do
-      sites[k] = plane * Vector3.new(cells[i].sx, -thick / 2, cells[i].sz)
+      sites[k] = plane * Vector3.new(cells[i].sx, side.lift - thick / 2, cells[i].sz)
     end
 
     -- the chunks are what the cutters take out of the floor and no more nor less, so put back they fill the hole
@@ -444,6 +445,11 @@ function chunks.build(
       shell(piece)
       look.dress(piece, floor)
 
+      -- a mesh floor's pieces carry its color in their vertices, which Color would tint again; a part's carry none
+      if floor:IsA("MeshPart") then
+        piece.Color = Color3.new(1, 1, 1)
+      end
+
       -- a Texture's pattern on the piece starts at the middle of its bounds (measured 2026-12-02), which reach a
       -- hair past its cell where a cutter stood out past the rim
       const cell = cells[index]
@@ -451,7 +457,9 @@ function chunks.build(
       const bounds = plane:PointToObjectSpace(piece.ExtentsCFrame.Position)
       const bx, bz = bounds.X, bounds.Z
 
-      look.carry(floor, piece, side.toFloor * Vector3.new(bx, 0, bz))
+      if side.axis.Y > 0.5 then
+        look.carry(floor, piece, side.toFloor * Vector3.new(bx, 0, bz))
+      end
 
       const out = Vector3.new(plan.ox, 0, plan.oz)
       const p = plan.parts
@@ -495,7 +503,7 @@ function chunks.build(
         jolt = plan.jolt,
         reach = plan.reach,
         full = piece.Size,
-        middle = piece.CFrame:PointToObjectSpace(plane * Vector3.new(bx, -thick / 2, bz)),
+        middle = piece.CFrame:PointToObjectSpace(plane * Vector3.new(bx, side.lift - thick / 2, bz)),
         inner = plan.q < INNER,
         held = nil,
         scale = nil,
@@ -840,7 +848,11 @@ function chunks.yield(built: Built, index: number, newer: { floors.Hole }, run: 
 
       shell(clip)
       look.dress(clip, floor)
-      look.carry(floor, clip, built.found.sides[chunk.floor].toFloor * Vector3.new(left.X, 0, left.Z))
+      const side = built.found.sides[chunk.floor]
+
+      if side.axis.Y > 0.5 then
+        look.carry(floor, clip, side.toFloor * Vector3.new(left.X, 0, left.Z))
+      end
 
       -- its vertices carry the colors, which Color would tint again
       if clip:IsA("MeshPart") then
