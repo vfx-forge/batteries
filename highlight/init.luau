@@ -16,6 +16,9 @@ const SDK = require(game:GetService("ReplicatedStorage").VFXForge.Effects.SDK)
 const hold = require(script.hold)
 
 const DEPTHS = { "Behind", "Through" }
+-- past 1 the engine draws the fill or outline brighter than its color, the glow of a hit; a mid color has saturated
+-- by about 4
+const MAX_OPACITY = 10
 -- the attribute counting the emits sharing one Highlight, kept on the Highlight so a live reload's new version
 -- shares it too
 const USERS = "Users"
@@ -60,14 +63,9 @@ function effect.params(sdk: SDK.V1): SDK.Params
       FadeOut = sdk.knob(0.25):min(0):unit("seconds"):label("Out"):hint("Seconds it takes to go."),
 
       FillColor = sdk.knob(Color3.new(1, 1, 1)):mod():label("Color"):hint("The color laid over the target."),
-      FillOpacity = sdk
-        .knob(0.7)
-        :min(0)
-        :max(1)
-        :slider(0, 1)
-        :mod()
-        :label("Opacity")
-        :hint("How solid the fill is at its peak: 1 hides the target under the color, 0 shows no fill."),
+      FillOpacity = sdk.knob(0.7):min(0):max(MAX_OPACITY):slider(0, 2):mod():label("Opacity"):hint(
+        "How solid the fill is at its peak: 1 hides the target under the color, 0 shows no fill, past 1 it glows brighter."
+      ),
       OutlineColor = sdk
         .knob(Color3.new(1, 1, 1))
         :mod()
@@ -77,11 +75,11 @@ function effect.params(sdk: SDK.V1): SDK.Params
       OutlineOpacity = sdk
         .knob(1)
         :min(0)
-        :max(1)
-        :slider(0, 1)
+        :max(MAX_OPACITY)
+        :slider(0, 2)
         :mod()
         :label("Opacity")
-        :hint("How solid the outline is at its peak. 0 draws none."),
+        :hint("How solid the outline is at its peak. 0 draws none, past 1 it glows brighter."),
 
       Pulse = sdk
         .knob(0)
@@ -257,8 +255,8 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
 
     fillColor:set(attrs.FillColor:at(t))
     outlineColor:set(attrs.OutlineColor:at(t))
-    fillTransparency:set(1 - math.clamp(attrs.FillOpacity:at(t), 0, 1) * strength)
-    outlineTransparency:set(1 - math.clamp(attrs.OutlineOpacity:at(t), 0, 1) * strength)
+    fillTransparency:set(1 - math.clamp(attrs.FillOpacity:at(t), 0, MAX_OPACITY) * strength)
+    outlineTransparency:set(1 - math.clamp(attrs.OutlineOpacity:at(t), 0, MAX_OPACITY) * strength)
     depthMode:set(
       if attrs.Depth == "Through" then Enum.HighlightDepthMode.AlwaysOnTop else Enum.HighlightDepthMode.Occluded
     )
