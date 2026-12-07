@@ -1,0 +1,59 @@
+{
+  "className": "Part",
+  "properties": {
+    "Size": {
+      "Vector3": [
+        12,
+        12,
+        12
+      ]
+    },
+    "CFrame": {
+      "CFrame": {
+        "position": [
+          32,
+          6,
+          0
+        ],
+        "orientation": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ]
+      }
+    },
+    "Transparency": 1,
+    "Anchored": true,
+    "CanCollide": false,
+    "CanQuery": false,
+    "CanTouch": false,
+    "CastShadow": false,
+    "Tags": {
+      "Tags": [
+        "ForgeDistortion"
+      ]
+    },
+    "Attributes": {
+      "Attributes": {
+        "Preset": {
+          "String": "Blast"
+        }
+      }
+    },
+    "CollisionGroup": {
+      "String": "ForgeMouseIgnore"
+    }
+  }
+}

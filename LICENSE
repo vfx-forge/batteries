@@ -1,0 +1,727 @@
+SPDX-License-Identifier: LicenseRef-VFX-EL-1.0
+
+Summary.
+This summary is not part of the License and is not legal advice. Where it differs
+from the License below, the License applies.
+
+S1. You may use the effects in your Roblox games, including commercially, and
+    in work you do for a particular client; give your client this license with
+    the effects. Players of your game do not need this license. The effects run
+    through the VFX Forge emit module, which has its own license; read it too.
+S2. You may share the effects, on their own (for example, a free Creator Store
+    model) or inside models, places, kits and commissions, as long as the
+    license notice stays in each effect file, unchanged, and the license file
+    goes with them where the form allows. Mark code you copy into other files.
+    Publishing a game is not sharing its scripts; making a place anyone can
+    copy is. Working together in Team Create is not sharing.
+S3. You may sell a pack of effect setups you made with these effects, as long
+    as the pack leaves the effects out and buyers get them for free from
+    Viewport SIA. Such a pack may not be mostly the ready-made presets, presets
+    with only their values or borrowed child instances changed, or variants
+    generated from them automatically. A pack that includes the effects
+    themselves must be mostly your own work: most of its effect setups need
+    substantial content of your own beyond row values, such as your own
+    particles, meshes, textures, animation or code. You may not sell these
+    effects on their own, or charge for them in any way, such as through a
+    subscription, a paid role or access only for donors. Asking for donations
+    in general, or for credit or a free follow, is fine. Selling game passes
+    and items inside your game, and charging a client for your work, is fine.
+S4. Changed versions of the effects, and code you copy, translate, port or
+    adapt from them, carry this same license with no further restrictions. A
+    file made mostly of copied effect code counts as a changed effect file. If
+    you share changed versions obfuscated or compiled, you must include the
+    readable source or say where to get it, and send it to Viewport SIA if it
+    asks. Publishing a game whose places no one can copy is not sharing, so
+    this does not apply to it. Requiring the effects' helper modules from your
+    own code, or registering an effect again under another name, counts as
+    changing them. Ideas, techniques and attribute names stay free for anyone.
+S5. Each effect has settings, called rows, that show up as attributes. Setting
+    rows and attributes, or saving one of an effect's instances as a preset, is
+    using the effect. You may change an effect's code for your own games;
+    changing its Luau code makes a changed version (see S4). Your game, your
+    other code, your own custom effects and your own changes to a preset
+    remain yours. The preset's starting values stay under this license.
+S6. Plugins and other effect tools that you sell or share, or supply to more
+    than one team, may not bundle, run, read or copy the effects as a feature,
+    or be built to create or edit effect setups for them, without permission
+    emailed by Viewport SIA. Neither may games whose main purpose is making
+    effects for use elsewhere and that are open to people outside your team; a
+    game where players tune effects for use inside it is fine. Backup, sync
+    and file tools that treat your files like any other files are fine, and a
+    plugin the emit module's license permits may play effects you put in your
+    place. Code that you, your team or a general AI assistant writes for you
+    may use the effects when you run it in your own Studio session. So may a
+    plugin that your team or company keeps for its own use and does not share
+    outside it (playing effects from such a plugin also needs what the emit
+    module's license asks). A plugin someone writes for one team, for that
+    team to keep, counts as the team's own. A Discord server or friend group
+    is not a team. An
+    AI assistant you or your team set up for your own project is still a
+    general AI assistant. The VFX Forge plugin may handle the effects as usual.
+S7. You may run the effects outside Roblox only to test your work, to
+    precompute data for a game you make or work on, including for a client, or
+    to capture pictures and video of effects you made, including for a client.
+    Screenshots and videos of the effects playing in Roblox or Roblox Studio
+    are always fine.
+S8. You may not use the effects to train AI models. You may paste their code
+    into an AI chat or coding tool to get help. If that tool's maker trains on
+    your chat, that is not your breach.
+S9. Code from others in the effects, and the SDK types, keep their own terms.
+S10. If you break the license, you have 30 days to stop, undo what you can
+    (for AI training, that includes deleting the dataset) and tell Viewport
+    SIA. It may then ask for a proportionate remedy, capped at the loss caused
+    or the profit made; if you refuse, your rights end. An honest slip outside
+    any business that caused no loss needs no remedy. A serious breach of the
+    same kind again within 12 months, of the selling, plugin, outside-Roblox,
+    source or AI rules, ends your rights at once. A game you published before
+    the breach can keep running, and get updates that keep the effects as they
+    were, unless the breach concerns it or broke the selling, plugin or AI
+    rules.
+
+End of summary.
+
+VFX Forge Effects License (VFX-EL) Version 1.0
+
+Copyright (c) 2026 Viewport SIA, registration number 40203769599, Latvia.
+Contact: licensing@viewport.lv
+Canonical text: https://viewport.lv/licenses/vfx-el-1.0.txt
+
+1. Definitions.
+   a. "Licensor" means Viewport SIA.
+   b. "Effects" means the following, as the Licensor releases them under this
+      License, in source or any other form, and any part of them:
+      i.   the VFX Forge effect modules written to the Emit Module's custom
+           effect interface, each also called a "battery";
+      ii.  their helper and shared modules;
+      iii. the Presets;
+      iv.  their tests and documentation; and
+      v.   the other files the Licensor distributes with them under this
+           License.
+      The Effects do not include the Emit Module, the SDK Materials, or the
+      Third-Party Portions as their authors released them. "An Effect" means
+      one effect module, with its helper modules.
+   c. "Presets" means the Effect Instances the Licensor releases with the
+      Effects, ready to copy and tune, such as the distortion presets in the
+      presets folder of the Licensor's repository. A preset You save is not a
+      Preset.
+   d. "Modified Effect" means the Effects with any change made to their code;
+      any code copied, translated, ported or adapted from the Effects, in
+      whatever file or form it appears; and any module that section 1(e)(iv)
+      treats as one. Where code from the Effects is copied into another file,
+      only that code is a Modified Effect. But a file that consists mainly of
+      code copied from one or more files of the Effects, or that takes the place
+      of a file of the Effects, is treated as a file of the Effects, and all of
+      it is a Modified Effect. Except where this License provides otherwise,
+      every provision that applies to the Effects applies equally to a Modified
+      Effect.
+   e. What makes a Modified Effect.
+      i.   Code. An Effect's code is its Luau source, including the rows it
+           declares (its settings, which appear as attributes on the instances
+           it plays), their defaults, its layout (how its rows are grouped and
+           shown), its classifier (how it recognizes the instances it plays) and
+           its helper modules. Changing any of these changes the Effect's code.
+      ii.  Copying and adapting. Translated, ported or adapted means a work that
+           reproduces protected expression of the Effects, including the
+           structure, sequence and organization of their code, in another
+           language, engine or form, whether made by hand or with any tool,
+           including an AI tool.
+      iii. Ideas stay free. A work is not a Modified Effect, and does not use
+           the Effects, because it implements the same ideas, principles,
+           algorithms, techniques, engine behavior, rows, attribute names, tags,
+           data formats, interfaces or results as the Effects, or reads or plays
+           Effect Instances, where it does not reproduce the Effects' code.
+           Section 4(b) is a separate promise and is not affected by this
+           paragraph.
+      iv.  Going around the interface. A module is also a Modified Effect when
+           it requires or calls a module of the Effects other than through the
+           Emit Module's custom effect interface, such as by requiring an
+           Effect's helper module from Your own code. It is also a Modified
+           Effect when it wraps an Effect's module, re-exports it (hands it on
+           as its own), delegates to it, or registers it, or the table it
+           returns, with the Emit Module under another id or as an effect of
+           its own, including through a proxy (a stand-in table) or a metatable
+           (a Luau table that redirects reads). Except for a module that
+           registers an Effect's module or table, or a proxy of it, under
+           another id or as an effect of its own, this paragraph does not apply
+           to:
+           (A) code that only reads or observes an Effect or a call to it, or
+               wraps a call without changing its arguments or its result, such
+               as profiling and logging;
+           (B) test doubles (stand-ins used only in tests) and other code used
+               only to test; or
+           (C) the Emit Module, or a Modified Module, loading and running the
+               Effects through its registry.
+           The Emit Module and a Modified Module are not Modified Effects
+           because they load and run the Effects through their registry, but
+           code in either that does any of the other things in this paragraph,
+           other than as (A) and (B) allow, is a Modified Effect.
+      v.   Use is not change. Except as (iv) provides, a work does not become a
+           Modified Effect, or part of the Effects, because it plays the Effects
+           through the Emit Module, contains them unmodified, or is placed
+           inside or beside them. Section 7(c) lists what counts as using an
+           Effect.
+   f. "Effect Instance" means an arrangement of Roblox instances, attributes
+      (named values stored on an instance), tags (labels set on an instance
+      through Roblox's CollectionService) and settings that one of the Effects
+      plays, such as a part, an attachment or a value tagged for an Effect, with
+      its rows set and the child instances it reads. A preset You save is an
+      Effect Instance. An Effect Instance is an "Effect" in the sense of VFX-DL.
+   g. "Custom Effect" means a module written to the Emit Module's custom effect
+      interface (the SDK), which the Emit Module loads and runs, as VFX-DL
+      defines it. "Your own Custom Effects" means Custom Effects You write that
+      are not Modified Effects.
+   h. "Emit Module" means the VFX Forge emit module, which the Licensor
+      licenses separately under the VFX Forge Developer License ("VFX-DL").
+      "Modified Module" has the meaning VFX-DL gives it. In sections 2(a)(i)
+      and 2(d), "the Emit Module" includes a Modified Module that runs the
+      Effects through the Emit Module's custom effect interface. A Modified
+      Module that is, or is part of, a Plugin is not for that reason excluded
+      from section 1(n)'s definition of a Plugin.
+   i. "SDK Materials" means the SDK type definitions in each release of the
+      Emit Module, the copy of them the VFX Forge plugin writes into a place
+      (which the Effects require), and the sample code and code examples in the
+      Emit Module's documentation, as VFX-DL section 1(i) defines them.
+   j. "Third-Party Portions" means code others wrote, as they released it, that
+      the Effects contain under its own license, as named in the
+      THIRD_PARTY_NOTICES file the Licensor distributes with the Effects and in
+      the notices in the files that contain it.
+   k. "You" means any person or organization exercising rights under this
+      License. Acts of an affiliate or account You control, and acts done on
+      Your behalf or at Your direction, count as Yours. A breach by another
+      person, including one acting on Your behalf, ends Your rights only where
+      You directed, authorized or knowingly took the benefit of it.
+   l. "Roblox Platform" means the services and software that Roblox Corporation
+      provides for building and running Roblox experiences, including Roblox
+      Studio and the Roblox clients and servers, however they are installed or
+      run.
+   m. "Roblox Experience" means a game or other experience made to run on the
+      Roblox Platform, including its server and client scripts and playtests of
+      it in Roblox Studio. An experience is not a Roblox Experience, and is
+      treated as a Plugin, when both of the following are true: its main
+      purpose is to let its users create or edit Effect Instances, or other
+      visual effects, for use outside it, or to preview, render or record visual
+      effects for use outside it as a service; and it is made available to
+      people outside the team or organization that makes it. Any other
+      experience is a Roblox Experience. That includes one that shows or plays
+      Effect Instances, such as a showcase, a store, or one that plays Effect
+      Instances its players supply, and one that lets its players create, tune
+      or edit Effect Instances for use only inside it, such as a playground or
+      sandbox game.
+   n. "Plugin" means a Roblox Studio plugin, an editor extension or other
+      software that works with Roblox Studio or Roblox places, other than Roblox
+      Studio itself and a Roblox Experience, including software for creating,
+      editing, previewing or playing visual effects for Roblox, and any code
+      that runs in Roblox Studio outside a running playtest. The following are
+      not Plugins: the Emit Module itself, when it plays Effect Instances, and
+      runs the Effects through its custom effect interface, as VFX-DL allows;
+      User Code; Development Tools handling the Effects as section 2(a)(v)
+      allows; an Emulation Environment used as section 5 allows; and the
+      Licensor's own products.
+   o. "User Code" means code that runs in a person's own Roblox Studio session
+      on their initiative, for their own work or that of their team or
+      organization, and that is written, typed or pasted by them or their team
+      or organization, or written by a general-purpose AI assistant in answer to
+      a request they wrote. Code it calls, such as a module of their project or
+      a library, is part of User Code.
+      User Code does not include:
+      i.   code that a Plugin supplies, prepares, suggests, generates or
+           inserts, including through a button, snippet or command, other than
+           code such an AI assistant writes in answer to such a request; or
+      ii.  code that anyone distributes as a tool or product for creating,
+           editing, converting, previewing or playing Effect Instances, other
+           than short examples of how to use the Effects.
+      An assistant is not general-purpose to the extent that anyone other than
+      the person using it, their team or organization, or the Licensor has
+      configured, prompted or extended it, by a skill, prompt, tool, server or
+      retrieval source, for creating, editing, previewing or playing visual
+      effects. Code it writes under such an extension is not User Code.
+      A Plugin for internal use is User Code. A Plugin is for internal use when
+      You, Your team or Your organization write it, or have it written, for
+      Your own work, and only You and the members, employees and contractors of
+      that team or organization use it, for that team's or organization's work.
+      A Plugin is not for internal use once it is distributed or made available
+      to anyone else, even for free, such as on a marketplace or store, in a
+      Discord server or other online community, in a public repository, or to a
+      client. Delivering a Plugin to the one team or organization that had it
+      written for its own work, by someone writing it for that team or
+      organization, is not making it available to anyone else. A Plugin is
+      also not for internal use if it is, or is substantially the same as, a
+      Plugin supplied or offered to more than one team or organization. A
+      community, server or group whose members do not work together on the same
+      projects is not a team or organization anywhere in this section 1(o).
+   p. "Development Tools" means editors, version control, package managers,
+      compilers, bundlers, linters, sync tools such as Rojo (which copies files
+      from a computer into Roblox Studio), and similar general-purpose software,
+      when they do not run the Effects.
+   q. "Emulation Environment" means software that reproduces part of the Roblox
+      engine or its API outside the Roblox Platform, so that Luau code written
+      for Roblox can run there, such as Lune (a standalone Luau runtime),
+      including software that renders Roblox content outside the Roblox
+      Platform.
+   r. "Written Permission" means a permission that the Licensor gives by email
+      sent from licensing@viewport.lv, and that names the person or
+      organization it is given to, the Plugin or other use it covers and its
+      terms. It is given by the Licensor, not by the individual who sends it,
+      and binds the Licensor. A permission not sent from that address has no
+      effect, and anyone may ask at that address whether a Written Permission is
+      genuine. You and the Licensor agree that such an email, and Your reply
+      accepting it, satisfy any requirement of written form between You and the
+      Licensor, to the extent the law allows. A Written Permission prevails over
+      this License only where it says so expressly. A permission given under
+      VFX-DL is not a Written Permission under this License, and a Written
+      Permission under this License gives no right under VFX-DL, unless it says
+      so expressly.
+   s. "Distribute", in any form of the word and whether capitalized or not
+      (such as "distributes", "distributed" or "distribution"), means to give or
+      make available a copy to others by any means, including in a file, a
+      model, a package or a place, and by asset id, require, HttpService,
+      loadstring or other delivery to a place or Plugin You do not control.
+      Section 6(d) says what is not distribution.
+   t. "Sell", in any form of the word and whether capitalized or not (such as
+      "sells", "sold" or "selling"), means to sell, to license for a fee, or to
+      make available only to those who pay, or in exchange for or as a reward
+      for any payment, subscription, membership, donation or other
+      consideration of monetary value. Asking for credit, a follow or a group
+      membership that costs nothing is not consideration. A general request for
+      donations or sponsorship that neither conditions nor rewards access to
+      the Effects is not selling.
+   u. "Readable Source" means Luau source in the form preferred for changing
+      it: not obfuscated (deliberately made hard to read), not minified
+      (squeezed, with names shortened) and not compiled (turned into bytecode).
+
+2. Grant.
+   a. Subject to this License, the Licensor grants You a worldwide,
+      non-exclusive, royalty-free license to use, reproduce, modify, publicly
+      display, publicly perform, communicate to the public, including by making
+      available, and distribute the Effects, solely:
+      i.   inside the running scripts of a Roblox Experience, including
+           playtests in Roblox Studio, when the Emit Module or the Licensor's
+           own products run them;
+      ii.  from User Code, as set out in section 4(g);
+      iii. in an Emulation Environment, as set out in section 5;
+      iv.  in a Plugin, only with Written Permission or as section 4(c) allows;
+      v.   with Development Tools, in the ordinary course of development, such
+           as editing, type-checking, bundling, syncing and hosting them in
+           source repositories and package registries, and with AI tools used
+           as section 9(b) describes, including to explain or learn from the
+           Effects, while making or maintaining a Roblox Experience, a model, an
+           Effect Instance, a permitted Plugin or a Modified Effect;
+      vi.  in Roblox Studio and on the Roblox Platform, to edit and test them,
+           and to store, save, publish, upload and keep versions of places,
+           models and packages that contain them, while making a Roblox
+           Experience, a model, an Effect Instance or a Modified Effect for
+           You, Your team or a client; and
+      vii. to grant Roblox Corporation the licenses its terms require for
+           hosting, running and delivering such content;
+      and to distribute the Effects as section 6 allows.
+   b. The Licensor's own products, including the VFX Forge plugin and its MCP
+      tools, may load, run, edit and distribute the Effects, and You may use the
+      Effects through them under their own terms, including to play, tune and
+      edit them. A change You make to an Effect's code through those products
+      makes a Modified Effect like any other. This does not permit a Plugin or
+      other software to use a copy of the Effects that those products have
+      loaded, or to use those products to play Effect Instances as a feature of
+      its own.
+   c. Conditions. Each permission in this License is given only on the
+      conditions attached to it, and every limit in sections 3 to 9 is a
+      condition of, and a limit on the scope of, the license in this section.
+      Acting outside a permission or its conditions, or after Your rights end,
+      is not licensed, whether or not this License binds You as a contract.
+   d. You may not adapt the Effects, or a Modified Effect, to run through any
+      effect runtime other than the Emit Module and the Licensor's own
+      products.
+
+3. Commercial use.
+   a. You may use the Effects in Roblox Experiences that earn money. You may
+      charge for work that includes them, such as commissioned Effect
+      Instances, models, places and games, and for setting up, tuning or
+      changing the Effects for a client. Such work must be done on that
+      client's own project, not as a standard offering made to the public, and
+      the client must receive the Effects, and any Modified Effect, under this
+      License. Charging for such work is not Selling the Effects.
+   b. You may not Sell the Effects on their own, or as the main part of what You
+      Sell.
+   c. Products without the Effects' code. A pack, kit, Roblox Creator Store item
+      or similar product of Effect Instances that does not contain the Effects'
+      code or a Modified Effect, so that its buyers get the Effects themselves
+      from the Licensor's release for free, is Your own work, apart from any
+      Presets and Preset values in it, and may be Sold.
+      The following may not be Sold, on their own or as the main part of such a
+      product:
+      i.   the Presets;
+      ii.  Effect Instances made from a Preset that differ from it only in the
+           values of its rows and attributes, or in child instances that are
+           not Your own work; and
+      iii. variants of the Presets generated automatically, such as by
+           randomizing or interpolating their values.
+   d. Products with the Effects' code. A pack, kit, Roblox Creator Store item or
+      similar product that contains the Effects' code or a Modified Effect may
+      be Sold only if all of the following are true:
+      i.   it contains substantial content of Your own, such as Your own
+           particles, meshes, textures, animation or code;
+      ii.  it is not made up mainly of the Effects' code, Modified Effects or
+           the Presets;
+      iii. most of its Effect Instances, both by number and as the product
+           presents them, contain substantial content of Your own beyond the
+           values of the rows and attributes the Effects declare and beyond
+           child instances that are not Your own work; and
+      iv.  the Effects in it remain under this License as section 6 requires.
+      Values produced by randomizing, interpolating or otherwise generating
+      them automatically are not Your own work.
+   e. Sections 3(c) and 3(d) apply to products offered to the public, and not to
+      work You do for a particular client under section 3(a).
+   f. Selling access to or use of an Effect Instance inside a Roblox Experience,
+      such as a game pass, a developer product or an in-experience item, is not
+      selling the Effects, as long as the buyer receives no copy of the Effects.
+
+4. Plugins and other tools.
+   a. Except as this section allows, You may not make, distribute or use a
+      Plugin that uses the Effects without Written Permission. A Plugin uses the
+      Effects when it, or code it supplies, inserts or starts, does any of the
+      following:
+      i.   contains, downloads or inserts the Effects, or a Modified Effect, as
+           part of the Plugin or as a feature it offers;
+      ii.  loads, requires, runs or calls the Effects, directly or through other
+           code, or reads, parses or extracts code or data from them, in order to
+           create, edit, preview or play Effect Instances or other visual
+           effects;
+      iii. calls a copy of the Effects that another program has loaded,
+           including one that the Licensor's own products have loaded;
+      iv.  sets attributes, tags or properties, inserts or changes scripts in a
+           place, or starts a playtest or a test run, so that a running copy of
+           the Effects plays, for preview, an Effect Instance that the Plugin, or
+           its user through it, selects; or
+      v.   contains, supplies or generates code copied, translated, ported or
+           adapted from the Effects.
+   b. You also agree not to distribute, without Written Permission, a Plugin
+      that creates, edits, converts, imports or generates Effect Instances, or
+      offers to, as a feature made for the Effects, other than a general editor,
+      such as a property, attribute or tag editor, that treats them like any
+      other instance. This binds You as a term of this License whether or not
+      the Plugin reproduces the Effects.
+   c. The following are not use of the Effects by a Plugin:
+      i.   copying, inserting, syncing, storing, restoring or exporting files or
+           instances that its user supplies, such as the user's own models and
+           places that contain the Effects, in the same way as any other
+           content, by a Plugin that does not ship with the Effects and does not
+           download, offer or insert them other than as files, assets or
+           instances its user supplied, saved or named;
+      ii.  playing Effect Instances in the user's place through the Emit Module,
+           by a Plugin that VFX-DL permits to do so and within the terms of that
+           permission, where the Effects played are ones the user put in the
+           place, and the Plugin does none of the things in section 4(a)(i) and
+           (v) or section 4(b); VFX-DL governs that use; and
+      iii. use from User Code, including a Plugin for internal use, as section
+           4(g) allows.
+   d. The Licensor decides whether to give Written Permission, and may ask for
+      payment for it. A Written Permission applies only to the person or
+      organization and the Plugin or other use it names, and lasts for the
+      period and on the terms it states. It cannot be transferred without the
+      Licensor's consent by email. It also covers use of the Effects by the
+      Plugin's users through that Plugin.
+   e. Where a Written Permission states no period and no payment, the Licensor
+      may withdraw it by email with 30 days' notice. Where it states a payment
+      and no period, it ends only when Your rights end under section 11. When a
+      Written Permission ends, You must, within 30 days, stop distributing the
+      Plugin with the Effects, and You may not publish new versions of it that
+      use the Effects. Users may keep using a version they installed before then.
+   f. A Plugin under Written Permission must keep the Effects it contains under
+      this License, must make its users aware that it contains them under this
+      License, by showing the License or a link to it in the Plugin's interface
+      or in its store listing, and must show any credit notice the Written
+      Permission requires. The notice must not suggest that the Licensor
+      endorses the Plugin, unless a Written Permission says so.
+   g. User Code may require, run and change the Effects, to play Effect
+      Instances or to test a Roblox Experience or the person's own work. It may
+      do so when run from the command bar or another Roblox Studio feature, or
+      by a general-purpose AI assistant in answer to a request its user wrote.
+      It may also do so from a Plugin for internal use as section 1(o)
+      describes, which may also contain, insert, read and change the Effects,
+      and create and edit Effect Instances, for the work of the team or
+      organization that keeps it. Finally, it may do so from a Plugin whose only
+      function is to run code its user provides, such as a test runner or a
+      story viewer (a tool that shows interface code running). Such a test
+      runner or story viewer may store code its user has written. It may not
+      ship with, download, generate or suggest code that uses the Effects, or
+      offer playback of Effect Instances as a feature of its own.
+   h. This section governs the Effects only. Running the Effects also runs the
+      Emit Module, and a Plugin that does so needs whatever VFX-DL requires for
+      the Emit Module as well.
+
+5. Outside Roblox.
+   a. You may run the Effects in an Emulation Environment to test a Roblox
+      Experience, a model, an Effect Instance, a permitted Plugin or a Modified
+      Effect, for example in automated tests or continuous integration, or to
+      precompute data for a Roblox Experience You make or work on, including
+      for a client, such as tables it reads while it runs.
+   b. You may run the Effects in an Emulation Environment to capture still
+      images or recorded video of Effect Instances You made, including Effect
+      Instances You made for a client, and You may deliver the images and video
+      to others. This does not allow:
+      i.  showing Effect Instances live to a person who creates, edits, chooses
+          or controls them, other than You checking a capture You are making;
+          or
+      ii. offering the capture, rendering or preview of Effect Instances made by
+          others as a service or product, whether paid or free, hosted or
+          distributed.
+   c. You may not distribute or make available an Emulation Environment, or
+      other software that runs outside the Roblox Platform, that includes the
+      Effects or is made to obtain them. This does not apply to test code that is
+      part of the source of a work listed in section 5(a), is used only to test
+      it, and is not built, offered or usable as a viewer, renderer or editor for
+      others.
+   d. Other than as this section, section 2(a)(v) and section 9(b) allow, You
+      may not run, port or use the Effects outside the Roblox Platform,
+      including in another engine, on the web or in a rendering service.
+   e. Screenshots and screen recordings of Effect Instances playing in a Roblox
+      Experience or in Roblox Studio, and images and video captured under
+      section 5(b), are not restricted by this License.
+
+6. Distribution.
+   a. Subject to section 3, You may distribute the Effects and Modified Effects,
+      on their own or inside a model, package, place file, kit or other work,
+      including commissioned work and items on the Roblox Creator Store, only
+      if:
+      i.   every module of the Effects that carries the Licensor's license
+           notice keeps it, unchanged in its words and as plain readable text,
+           in every form, including bundled, minified, obfuscated and compiled
+           forms. Where a tool removes or encodes the notice, You include it, in
+           readable form, with that copy, such as in a ModuleScript or
+           StringValue named LICENSE next to or under the module or its root
+           module. Reformatting the code
+           around the notice is not a change to it, and the Roblox Platform's
+           own compiling of a place's scripts is not a form You distribute;
+      ii.  where the form You distribute allows separate files, such as a
+           repository, package or archive, this License and the
+           THIRD_PARTY_NOTICES file are included as separate files; otherwise,
+           such as in a single model file, the notices under (i), and the
+           third-party notices in the files that contain Third-Party Portions,
+           are enough; and
+      iii. code copied from the Effects into another file carries, where it
+           appears, a notice that it comes from the VFX Forge effects and is
+           under this License, with a link to it.
+   b. Anyone who receives the Effects or a Modified Effect from You receives a
+      license to it from the Licensor under this License, in the version or
+      versions the copy is under. You may not impose further restrictions on
+      their exercise of the rights this License gives. You may apply Your own
+      terms to the rest of the work You deliver, as long as those terms leave
+      recipients free to use, change and share the Effects and any Modified
+      Effect in it under this License.
+   c. A Plugin may contain and distribute the Effects only as section 4 allows.
+      A Plugin that section 4(c)(i) treats as not using the Effects may handle
+      them as this section allows.
+   d. Delivery of a Roblox Experience's scripts to its players' devices by the
+      Roblox Platform is not distribution, and neither is publishing a Roblox
+      Experience whose places others cannot copy. Giving collaborators on the
+      same project access to a place in Roblox Studio, such as through Team
+      Create, and keeping version history on the Roblox Platform, are not
+      distribution. Giving a place file or model to a client is distribution,
+      and so is making a place that contains the Effects available for others
+      to copy or download, such as an uncopylocked place (one its owner lets
+      anyone copy).
+   e. Making the Effects available through a Roblox Platform service under
+      Roblox's terms, such as the Roblox Creator Store, is permitted where this
+      section allows it. Where those terms give other users or Roblox
+      Corporation a license in content You upload, that license reaches the
+      Effects only as far as this License allows and section 2(a)(vii)
+      requires, and the Effects remain under this License.
+
+7. Modified Effects and Your own work.
+   a. You may distribute a Modified Effect only if it is under this License,
+      with no further restrictions and no change to its terms. Your changes to
+      an Effect's code, and code You add to a file of the Effects, are part of
+      that Modified Effect when You distribute it.
+   b. You may distribute a Modified Effect in a form that is not Readable Source
+      only if each copy includes its complete Readable Source, with any scripts
+      used to produce the distributed form. Instead of including it, You may put
+      a notice in the copy naming an email address or URL where anyone who has
+      the copy can get that source, at no charge, within 14 days of asking, for
+      at least three years after You last distribute that version. You must also
+      send the source to the Licensor within 30 days of a request by email.
+      Publishing a Roblox Experience whose places others cannot copy is not
+      distribution (section 6(d)), so this does not apply to one.
+   c. Using an Effect is not modifying it. You use an Effect, and do not make a
+      Modified Effect, when You set its rows, attributes, tags and properties,
+      add or set the child instances it reads, move, copy or tag the instances
+      it plays on, apply modifiers to its rows, save, copy or share an Effect
+      Instance, including a preset You save, or play the Effect from Your own
+      code through the Emit Module. Changing an Effect's code, as section
+      1(e)(i) describes, is modifying it.
+   d. This License does not extend to Your Roblox Experience, Your other code,
+      the Effect Instances You make, Your own Custom Effects, or Your other
+      content, which remain Yours and which You may license as You choose. Your
+      other code does not include code copied, translated, ported or adapted
+      from the Effects, or a module section 1(e)(iv) treats as a Modified
+      Effect. An Effect Instance You make from a Preset is Yours only to the
+      extent of Your own changes; the Preset's values remain part of the
+      Effects, and sections 3(c) and 3(d) say when such an instance may not be
+      Sold.
+
+8. Third-party code, the Emit Module and the SDK.
+   a. Third-Party Portions remain under their own licenses. Their copyright and
+      license notices must stay in every copy of the files that contain them, as
+      those licenses require. Nothing in this License limits any right You have
+      in a Third-Party Portion under its own license, including to take that
+      code from its original source on its own terms.
+   b. At the date of this version, the Third-Party Portions are the regions of
+      viewport_stencil/window.luau marked as adapted from ViewportStencil by
+      Aziorux (Sebas_Devv), itself based on rbx-viewport-window by EgoMoose,
+      both under the MIT License. Only code identical to those authors'
+      published releases, apart from formatting, is under the MIT License. The
+      Licensor's changes to it, and the rest of the file, are part of the
+      Effects and are under this License.
+   c. The Effects are Custom Effects and need the Emit Module to run. The Emit
+      Module is under VFX-DL, which alone governs it. This License grants no
+      right in the Emit Module, and VFX-DL grants no right in the Effects. Where
+      You distribute the Effects with a copy of the Emit Module, each keeps its
+      own license, and You must meet both.
+   d. The Effects use the SDK Materials, which VFX-DL section 7(c) leaves free to
+      copy, change and distribute on any terms. The Effects' use of them does
+      not change that and does not put them under this License, and it does not
+      put any part of the Effects under those free terms. Code that uses the SDK
+      Materials in the way any Custom Effect does is not, for that reason, code
+      copied from the Effects.
+
+9. Artificial intelligence.
+   a. You may not use the Effects, or any part of them, to train or fine-tune
+      any machine-learning or artificial-intelligence model, or include them in
+      a dataset for such use. This does not restrict uses that Article 3 of
+      Directive (EU) 2019/790 permits.
+   b. Giving the Effects to an AI tool as context while developing a Roblox
+      Experience, a permitted Plugin, an Effect Instance, a Modified Effect or
+      Your own Custom Effects, including to explain or learn from them, and
+      using the Licensor's own products with AI tools, is not prohibited. Code
+      such a tool writes is a Modified Effect to the extent that it copies,
+      translates, ports or adapts the Effects. You do not breach section 9(a)
+      because the provider of an AI tool You use in this way uses Your inputs
+      for training under its own terms; this License gives that provider no
+      right to do so.
+   c. The Licensor expressly reserves the Effects and their documentation from
+      text and data mining (TDM) under Article 4(3) of Directive (EU) 2019/790
+      and the laws that implement it, including in Latvia, and under any similar
+      law elsewhere. The reservation is also expressed by machine-readable
+      means: a TDM-Reservation line in the notice of each module of the Effects,
+      the Licensor's websites, including viewport.lv, and the TDM Reservation
+      Protocol on the hosts that serve the Effects, where those hosts allow it.
+   d. Uploading the Effects to the Roblox Platform as part of Your work, under
+      Roblox's terms, is not a breach by You of this section.
+
+10. Trademarks.
+   This License grants no right to use the names, trademarks or logos of the
+   Licensor or of VFX Forge, except as needed to describe the origin of the
+   Effects and as sections 4(f) and 6(a) require.
+
+11. Breach and cure.
+   a. If You breach this License, Your rights end 30 days after You become aware
+      of the breach, including by the Licensor telling You of it, unless within
+      those 30 days You stop the breach and tell the Licensor of it at
+      licensing@viewport.lv. Stopping the breach includes withdrawing copies You
+      distributed in breach, where You can. For a breach of section 9, it also
+      includes deleting the dataset and ceasing to use or distribute any model
+      trained or fine-tuned in breach, unless the Licensor agrees otherwise by
+      email. This section does not make a breach permitted.
+   b. If You do both, Your rights continue. Within 30 days of Your notice, the
+      Licensor may ask by email for a remedy proportionate to the breach, such as
+      compensation, and not more than the loss the breach caused or the profit
+      You made from it. If You refuse, or do not give, a proportionate remedy
+      within 60 days of that request, Your rights end. A breach You stopped and
+      reported, that caused no loss and was not made in the course of a
+      business, needs no remedy.
+   c. If, within 12 months after a notice You gave under section 11(a), You
+      begin a new material breach of the same kind, of section 3, 4, 5, 7(b) or
+      9, Your rights end at once.
+   d. Curing a breach keeps Your rights. It does not release any claim the
+      Licensor has for the breach, including for damages or an account of
+      profits, except as an agreed remedy settles it, and a breach that section
+      11(b) says needs no remedy gives rise to none.
+   e. In this section, a breach of this License includes a breach of a Written
+      Permission. When Your rights end, You must stop using and distributing the
+      Effects and any Modified Effect. You may keep a Roblox Experience
+      published before the breach running, and publish updates to it that keep
+      the Effects as they were in it before the breach, unless the breach is of
+      section 3(b), 3(c), 3(d), 4 or 9 or concerns that Experience. The rights
+      of people who received the Effects from You and comply with this License
+      continue.
+
+12. Disclaimer of warranty.
+   The Effects, including the Third-Party Portions, are provided "as is",
+   without warranty of any kind, express or implied, including warranties of
+   merchantability, fitness for a particular purpose and non-infringement, to
+   the extent permitted by law.
+
+13. Limitation of liability.
+   To the extent permitted by law, the Licensor is not liable for any loss or
+   damage arising from or in connection with the Effects or their use, including
+   loss of data, profits or revenue. Where a Written Permission provides for
+   payment, the Licensor's total liability in connection with it is limited, to
+   the extent permitted by law, to the amounts paid under it in the 12 months
+   before the claim. Nothing in this License excludes or limits liability that
+   cannot be excluded or limited by law, including liability for intent or gross
+   negligence, for death or personal injury, or under laws on liability for
+   defective products. For a consumer, sections 12 and 13 do not exclude or
+   limit liability for breach of mandatory consumer law or for intentional or
+   grossly negligent conduct.
+
+14. Versions.
+   a. The Licensor may publish later versions of this License under
+      https://viewport.lv/licenses/. The latest version is at
+      https://viewport.lv/licenses/vfx-el.txt.
+   b. You may use, modify and distribute a copy of the Effects received under
+      this version under this version or, at Your choice, under any later
+      version the Licensor publishes.
+   c. When You distribute the Effects or a Modified Effect, the recipient
+      receives it under the versions You received it under, with the same
+      choice.
+   d. Every earlier release of the Effects is also available under this
+      version.
+
+15. Rights under law.
+   Nothing in this License limits rights You have by law that a license cannot
+   exclude, including under Article 5(1) (to the extent a contract cannot
+   exclude it), 5(2), 5(3) and 6 of Directive 2009/24/EC, and Article 3 of
+   Directive (EU) 2019/790, as implemented in the law that applies to You.
+
+16. Contributions.
+   Unless the Licensor agrees otherwise by email, by submitting a contribution to
+   the Effects to the Licensor You grant the Licensor a perpetual, worldwide,
+   non-exclusive, royalty-free, irrevocable license to use, modify, sublicense
+   and distribute it on any terms, including in its own products and under any
+   version of this License, and You confirm that You have the right to grant it.
+
+17. Governing law and jurisdiction.
+   a. This License is governed by the laws of the Republic of Latvia, without
+      regard to its conflict of laws rules. This does not affect the law that
+      governs infringement of intellectual property in each country.
+   b. The courts of Latvia have exclusive jurisdiction over claims against the
+      Licensor arising from this License and, for claims between businesses,
+      over all claims arising from this License.
+   c. This section does not deprive a consumer of the protection of the
+      mandatory laws of the country where the consumer lives, or of any right to
+      bring or defend a claim in its courts.
+
+18. General.
+   a. Acceptance. You accept this License by using, modifying or distributing
+      the Effects. Without it, You have no right to do so. A player of a Roblox
+      Experience does not need this License. Section 2(c) applies whether or not
+      You accept.
+   b. Reservation. The Licensor reserves all rights not expressly granted. No
+      patent, trademark or other right is granted by implication.
+   c. Severability. If a provision of this License is held invalid or
+      unenforceable, the rest remains in effect, and that provision applies to
+      the greatest extent the law allows. For a consumer, a term found unfair
+      does not bind the consumer and is not read down.
+   d. Entire terms. This License, any Written Permission given to You under it
+      and, for use through the Licensor's own products, the terms of those
+      products are the entire terms between You and the Licensor about the
+      Effects. The Emit Module and the Third-Party Portions are governed by their
+      own licenses.
+   e. No waiver. A failure or delay by the Licensor in enforcing this License is
+      not a waiver.
+   f. Survival. Sections 1, 4(b), for two years after Your rights end, 6(b),
+      7(b) for copies already distributed, 9, 11(d), 11(e), 12, 13, 16, 17 and
+      18 survive the end of Your rights.
+   g. Notices. Notices to the Licensor go to licensing@viewport.lv. Notices to
+      You may go to any email address You have given the Licensor or publish for
+      the work concerned.
+   h. Language. The English text of this License is authoritative. Translations
+      are for information only.

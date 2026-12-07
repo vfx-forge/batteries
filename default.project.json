@@ -1,0 +1,65 @@
+{
+  "name": "batteries",
+  "globIgnorePaths": [
+    "**/tests",
+    "**/tests/**",
+    "**/reference",
+    "**/reference/**",
+    "**/*.md"
+  ],
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "VFXForge": {
+        "$className": "Folder",
+        "Effects": {
+          "$className": "Folder",
+          "ViewportStencil": {
+            "$path": "viewport_stencil",
+            "crack": {
+              "$path": "shared/crack"
+            }
+          },
+          "Distortion": {
+            "$path": "distortion"
+          },
+          "GroundCrack": {
+            "$path": "ground_crack"
+          },
+          "PostFX": {
+            "$path": "post_fx"
+          },
+          "Light": {
+            "$path": "light",
+            "hold": {
+              "$path": "shared/hold.luau"
+            }
+          },
+          "Highlight": {
+            "$path": "highlight",
+            "hold": {
+              "$path": "shared/hold.luau"
+            }
+          },
+          "Lighting": {
+            "$path": "lighting",
+            "hold": {
+              "$path": "shared/hold.luau"
+            }
+          },
+          "Vignette": {
+            "$path": "vignette",
+            "hold": {
+              "$path": "shared/hold.luau"
+            }
+          }
+        }
+      }
+    },
+    "Workspace": {
+      "DistortionPresets": {
+        "$path": "presets/distortion"
+      }
+    }
+  }
+}

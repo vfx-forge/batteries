@@ -1,0 +1,22 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - name: specs
+        run: lune run tests/run
+      - name: format
+        run: stylua --check .
+      - name: lint
+        run: |
+          selene generate-roblox-std
+          selene viewport_stencil distortion post_fx light highlight lighting ground_crack vignette shared tests sync.luau sync_studio.luau
+      - name: project builds
+        run: rojo build -o "$RUNNER_TEMP/batteries.rbxl"
