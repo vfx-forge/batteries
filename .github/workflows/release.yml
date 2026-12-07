@@ -1,0 +1,57 @@
+name: release
+
+# a vX.Y.Z tag on main builds VFXForgeBatteries.rbxm and puts it on the
+# release page, where the plugin's Install Batteries reads the latest
+# release. nothing is published anywhere else
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # a tag triggers this, not a branch, so nothing else stops a tag cut
+      # from another branch reaching every user's Install
+      - name: Refuse a tag that is not on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::${GITHUB_REF_NAME} is not on main; releases ship from main only"
+            exit 1
+          fi
+
+      # the plugin compares versions as X.Y.Z, and the tag names the download
+      - name: Refuse a tag that is not vX.Y.Z
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::${GITHUB_REF_NAME} is not vX.Y.Z"
+            exit 1
+          fi
+
+      - uses: jdx/mise-action@v2
+
+      - name: specs
+        run: lune run tests/run
+
+      - name: Build the release folder
+        run: VERSION="$GITHUB_REF_NAME" scripts/pack.sh VFXForgeBatteries.rbxm
+
+      - name: Write the notes
+        run: .github/scripts/changelog.sh "$GITHUB_REF_NAME" > CHANGELOG.md
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" VFXForgeBatteries.rbxm \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file CHANGELOG.md
