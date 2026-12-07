@@ -345,7 +345,7 @@ describe("surface.covered", function()
     expect(surface.covered(ground, { road }, 20, 8)).toBe(false)
   end)
 
-  test("sees one under a road wider than the reach", function()
+  test("hides one under a road wider than the reach", function()
     const wide = { cx = 0, cz = 0, rx = 1, rz = 0, hx = 30, hz = 30 }
 
     expect(surface.covered(ground, { wide }, 20, 8)).toBe(true)
@@ -353,5 +353,139 @@ describe("surface.covered", function()
 
   test("sees one nothing lies over", function()
     expect(surface.covered(road, {}, 20, 8)).toBe(false)
+  end)
+
+  test("sees a small tile off to the side that falls between the reach's samples", function()
+    const tile = { cx = 7.5, cz = 4.5, rx = 1, rz = 0, hx = 1.5, hz = 1.5 }
+    const elsewhere = { cx = -20, cz = -20, rx = 1, rz = 0, hx = 2, hz = 2 }
+
+    expect(surface.covered(tile, {}, 24, 12)).toBe(false)
+    expect(surface.covered(tile, { elsewhere }, 24, 12)).toBe(false)
+  end)
+
+  test("sees a narrow strip in a wide reach", function()
+    const sidewalk = { cx = 33, cz = 0, rx = 1, rz = 0, hx = 5, hz = 100 }
+    const street = { cx = 0, cz = 0, rx = 1, rz = 0, hx = 20, hz = 100 }
+
+    expect(surface.covered(sidewalk, { street }, 140, 12)).toBe(false)
+  end)
+
+  test("follows a turned top", function()
+    const c, s = math.cos(0.5), math.sin(0.5)
+    const turned = { cx = 0, cz = 0, rx = c, rz = s, hx = 2, hz = 40 }
+    const square = { cx = 0, cz = 0, rx = 1, rz = 0, hx = 10, hz = 10 }
+
+    expect(surface.covered(turned, { square }, 6, 12)).toBe(true)
+    expect(surface.covered(turned, { square }, 30, 12)).toBe(false)
+  end)
+end)
+
+describe("surface.floors", function()
+  const function rect(cx: number, cz: number, hx: number, hz: number)
+    return { cx = cx, cz = cz, rx = 1, rz = 0, hx = hx, hz = hz }
+  end
+
+  const ground = rect(0, 0, 100, 100)
+
+  test("keeps a sidewalk that runs on past the crack", function()
+    expect(surface.floors({ rect(-10, 0, 20, 100), rect(15, 0, 5, 100) }, { 0, 0.5 }, 24, 0.05, 0.05)).toEqual({
+      true,
+      true,
+    })
+  end)
+
+  test("leaves a crate and a bench that lie on the floor within the crack", function()
+    const kept = surface.floors({ ground, rect(5, 5, 2, 2), rect(-8, 3, 3, 0.75) }, { 0, 2, 1.5 }, 24, 0.05, 0.05)
+
+    expect(kept).toEqual({ true, false, false })
+  end)
+
+  test("leaves a prop standing alone within the crack", function()
+    expect(surface.floors({ rect(0, 0, 3, 3), rect(10, 10, 1, 1) }, { 0, 1 }, 24, 0.05, 0.05)).toEqual({ true, false })
+  end)
+
+  test("keeps tiles that meet edge to edge, out to the last, and not a crate on them", function()
+    const tiles, lifts = {}, {}
+
+    for i = 0, 5 do
+      table.insert(tiles, rect(i * 3, 0, 1.5, 1.5))
+      table.insert(lifts, 0)
+    end
+
+    table.insert(tiles, rect(6, 0, 1, 1))
+    table.insert(lifts, 2)
+
+    expect(surface.floors(tiles, lifts, 24, 0.05, 0.05)).toEqual({ true, true, true, true, true, true, false })
+  end)
+
+  test("keeps tiles lying on a slab that runs on", function()
+    const rects = { rect(0, 0, 1.5, 1.5), ground, rect(3, 0, 1.5, 1.5) }
+
+    expect(surface.floors(rects, { 0, -0.2, 0 }, 24, 0.05, 0.05)).toEqual({ true, true, true })
+  end)
+
+  test("keeps a rug that runs out past the crack", function()
+    expect(surface.floors({ ground, rect(13, 10, 15, 15) }, { 0, 0.2 }, 24, 0.05, 0.05)).toEqual({ true, true })
+  end)
+end)
+
+describe("surface.tiles", function()
+  -- the area the tiles cover, and whether any two overlap
+  const function area(rects: { { number } }): (number, boolean)
+    local sum, overlap = 0, false
+
+    for i, a in rects do
+      sum += (a[2] - a[1]) * (a[4] - a[3])
+
+      for j = i + 1, #rects do
+        const b = rects[j]
+
+        if
+          math.min(a[2], b[2]) - math.max(a[1], b[1]) > 1e-9 and math.min(a[4], b[4]) - math.max(a[3], b[3]) > 1e-9
+        then
+          overlap = true
+        end
+      end
+    end
+
+    return sum, overlap
+  end
+
+  test("leaves the four strips round one hole", function()
+    const rects = surface.tiles(10, 10, { { -2, 4, -3, 5 } })
+    const sum, overlap = area(rects)
+
+    expect(#rects).toBe(4)
+    expect(math.abs(sum - (400 - 48)) < 1e-9).toBe(true)
+    expect(overlap).toBe(false)
+  end)
+
+  test("tiles round holes far apart without a piece between them", function()
+    const taken = { { -900, -880, -900, -880 }, { 880, 900, 880, 900 } }
+    const rects = surface.tiles(1000, 1000, taken)
+    const sum, overlap = area(rects)
+
+    expect(math.abs(sum - (4e6 - 800)) < 1e-6).toBe(true)
+    expect(overlap).toBe(false)
+    expect(#rects <= 8).toBe(true)
+  end)
+
+  test("ends every tile on the top's edges or a hole's", function()
+    const taken = { { -5, 0, -5, 0 }, { 2, 6, 1, 3 } }
+    const edges = { [-10] = true, [10] = true, [-5] = true, [0] = true, [2] = true, [6] = true, [1] = true, [3] = true }
+
+    for _, rect in surface.tiles(10, 10, taken) do
+      for _, v in rect do
+        expect(edges[v]).toBe(true)
+      end
+    end
+  end)
+
+  test("takes a hole running off the top", function()
+    const rects = surface.tiles(10, 10, { { 5, 20, -20, 20 } })
+    const sum = area(rects)
+
+    expect(#rects).toBe(1)
+    expect(math.abs(sum - 300) < 1e-9).toBe(true)
   end)
 end)

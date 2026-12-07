@@ -344,21 +344,205 @@ function surface.free(
 end
 
 -- whether a floor's top, as far as it lies within `reach` of the plane's origin, lies wholly under the tops in
--- `over`: a sample on a grid of `count` along each side of the reach's square that lies on it and on none of them
--- leaves it seen
+-- `over`: samples on a grid of `count` along each side of the part of its top within the reach's square, its
+-- corners among them, and any that lies on none of them leaves it seen
 function surface.covered(rect: Rect, over: { Rect }, reach: number, count: number): boolean
+  if #over == 0 then
+    return false
+  end
+
+  -- the reach's square in the top's own axes: its middle there, and how far it spans along each
+  const along = -rect.cx * rect.rx - rect.cz * rect.rz
+  const across = -rect.cz * rect.rx + rect.cx * rect.rz
+  const span = reach * (math.abs(rect.rx) + math.abs(rect.rz))
+  const a0, a1 = math.max(-rect.hx, along - span), math.min(rect.hx, along + span)
+  const b0, b1 = math.max(-rect.hz, across - span), math.min(rect.hz, across + span)
+
+  if a0 > a1 or b0 > b1 then
+    return true
+  end
+
   for i = 0, count do
     for j = 0, count do
-      const x = (i / count * 2 - 1) * reach
-      const z = (j / count * 2 - 1) * reach
+      const u = a0 + (a1 - a0) * i / count
+      const v = b0 + (b1 - b0) * j / count
+      const x = rect.cx + u * rect.rx - v * rect.rz
+      const z = rect.cz + u * rect.rz + v * rect.rx
 
-      if surface.inside({ rect }, x, z) and not surface.inside(over, x, z) then
+      if not surface.inside(over, x, z) then
         return false
       end
     end
   end
 
   return true
+end
+
+-- the part of a top over -hx..hx, -hz..hz that none of `taken` covers, each {x0, x1, z0, z1} as they are, as rects
+-- that meet edge to edge and end only on the top's edges or on a taken rect's: rows between the edges' z, a row's
+-- runs carried on while the next row has the same ones
+function surface.tiles(hx: number, hz: number, taken: { { number } }): { { number } }
+  const zs = { -hz, hz }
+
+  for _, rect in taken do
+    table.insert(zs, math.clamp(rect[3], -hz, hz))
+    table.insert(zs, math.clamp(rect[4], -hz, hz))
+  end
+
+  table.sort(zs)
+
+  const rects = {}
+  local open: { { number } } = {}
+
+  for j = 1, #zs do
+    const bottom, top = zs[j], zs[j + 1]
+
+    if top ~= nil and top - bottom <= EPSILON then
+      continue
+    end
+
+    -- this row's free runs along x
+    const runs = {}
+
+    if top ~= nil then
+      const middle = (bottom + top) / 2
+      const cuts = {}
+
+      for _, rect in taken do
+        if rect[3] < middle and rect[4] > middle and rect[2] > -hx and rect[1] < hx then
+          table.insert(cuts, { math.max(rect[1], -hx), math.min(rect[2], hx) })
+        end
+      end
+
+      table.sort(cuts, function(a, b)
+        return a[1] < b[1]
+      end)
+
+      local x = -hx
+
+      for _, cut in cuts do
+        if cut[1] > x + EPSILON then
+          table.insert(runs, { x, cut[1] })
+        end
+
+        x = math.max(x, cut[2])
+      end
+
+      if hx > x + EPSILON then
+        table.insert(runs, { x, hx })
+      end
+    end
+
+    -- a rect open from an earlier row goes on while this row has the same run, and ends where it does not
+    const next = {}
+
+    for _, rect in open do
+      local going = false
+
+      for _, run in runs do
+        if math.abs(run[1] - rect[1]) <= EPSILON and math.abs(run[2] - rect[2]) <= EPSILON then
+          going = true
+          run.taken = true
+        end
+      end
+
+      if going then
+        rect[4] = top
+        table.insert(next, rect)
+      else
+        table.insert(rects, rect)
+      end
+    end
+
+    for _, run in runs do
+      if not run.taken then
+        table.insert(next, { run[1], run[2], bottom, top })
+      end
+    end
+
+    open = next
+  end
+
+  return rects
+end
+
+-- a top's corners and the middles of its sides, `grow` studs out past them
+const function rim(rect: Rect, grow: number): { { number } }
+  const points = {}
+
+  for _, u in { -1, 0, 1 } do
+    for _, v in { -1, 0, 1 } do
+      if u ~= 0 or v ~= 0 then
+        const a, b = u * (rect.hx + grow), v * (rect.hz + grow)
+
+        table.insert(points, { rect.cx + a * rect.rx - b * rect.rz, rect.cz + a * rect.rz + b * rect.rx })
+      end
+    end
+  end
+
+  return points
+end
+
+-- whether two tops meet or overlap, `gap` studs apart at most
+const function meets(a: Rect, b: Rect, gap: number): boolean
+  const grown = { cx = b.cx, cz = b.cz, rx = b.rx, rz = b.rz, hx = b.hx + gap, hz = b.hz + gap }
+
+  for _, point in rim(a, 0) do
+    if surface.inside({ grown }, point[1], point[2]) then
+      return true
+    end
+  end
+
+  for _, point in rim(b, gap) do
+    if surface.inside({ a }, point[1], point[2]) then
+      return true
+    end
+  end
+
+  return surface.inside({ a }, b.cx, b.cz) or surface.inside({ grown }, a.cx, a.cz)
+end
+
+-- which tops are floors to break with the first, the one a crack landed on, their heights over the plane in `lifts`:
+-- one that reaches past the reach's square, a sidewalk or a lawn running on, and one that meets a floor kept at its
+-- own height within `level`, a tile among tiles. the rest lie wholly within the crack, on a floor or alone, as a
+-- crate, a bench or a rock does
+function surface.floors(rects: { Rect }, lifts: { number }, reach: number, gap: number, level: number): { boolean }
+  const kept = { true }
+
+  for i = 2, #rects do
+    kept[i] = false
+
+    for _, point in rim(rects[i], 0) do
+      if math.abs(point[1]) > reach or math.abs(point[2]) > reach then
+        kept[i] = true
+
+        break
+      end
+    end
+  end
+
+  local grew = true
+
+  while grew do
+    grew = false
+
+    for i = 2, #rects do
+      if kept[i] then
+        continue
+      end
+
+      for j, other in rects do
+        if kept[j] and math.abs(lifts[i] - lifts[j]) <= level and meets(rects[i], other, gap) then
+          kept[i] = true
+          grew = true
+
+          break
+        end
+      end
+    end
+  end
+
+  return kept
 end
 
 return surface
