@@ -9,6 +9,10 @@ const WHITE = Color3.new(1, 1, 1)
 -- a box collision skips the hull the engine works out for any other fidelity, the most of a mesh part's cost
 -- (measured on the viewport stencil's walls, 2026-11-29); glass never collides
 const MESH_OPTIONS = { CollisionFidelity = Enum.CollisionFidelity.Box }
+-- the Transparency from which a Highlight's fill or outline is taken as showing nothing
+const UNSEEN = 0.999
+-- the depth a Highlight is made with, which the glass's own has whenever it is off
+const THROUGH = Enum.HighlightDepthMode.AlwaysOnTop
 
 -- the collision group the runtime registers that does not collide with StudioSelectable, so a click goes through
 -- the glass; a place whose runtime has not registered it keeps the default group
@@ -101,6 +105,8 @@ function layers.new(
     echo = math.clamp(math.round(opts.echo), 1, 3),
     shown = false,
     spares = {},
+    -- the Highlight, whether its fill or outline shows, and what was last written to it
+    cover = { highlight = highlight, shown = false, written = {} },
   }
   -- a build that fails part way leaves no mesh behind
   const built, problem = pcall(function()
@@ -228,6 +234,59 @@ function layers.fade(self: any, index: number | any, strength: number)
     end
 
     fade *= self.falloff
+  end
+end
+
+const function put(cover: any, property: string, value: any)
+  if cover.written[property] ~= value then
+    cover.highlight[property] = value
+    cover.written[property] = value
+  end
+end
+
+-- the fill and the outline the Highlight draws over every part of the glass, echo layers and copies with it, each a
+-- color and a Transparency, and whether they show through what stands in front. it is on only while one of them
+-- shows; a fill leaves the bend as it is (measured 2026-08-27 on a glass Part: the same with FillTransparency 1)
+function layers.cover(
+  self: any,
+  fillColor: Color3,
+  fillTransparency: number,
+  outlineColor: Color3,
+  outlineTransparency: number,
+  depth: Enum.HighlightDepthMode
+)
+  const cover = self.cover
+
+  if fillTransparency >= UNSEEN and outlineTransparency >= UNSEEN then
+    layers.uncover(self)
+
+    return
+  end
+
+  put(cover, "FillColor", fillColor)
+  put(cover, "FillTransparency", fillTransparency)
+  put(cover, "OutlineColor", outlineColor)
+  put(cover, "OutlineTransparency", outlineTransparency)
+  put(cover, "DepthMode", depth)
+
+  if not cover.shown then
+    cover.highlight.Enabled = true
+    cover.shown = true
+  end
+end
+
+-- the Highlight off again, as the glass has it until a fill or an outline is asked for: off, it draws nothing and
+-- still lets the glass refract. a depth written for a fill goes back with it, so the glass is left as it was made
+function layers.uncover(self: any)
+  const cover = self.cover
+
+  if cover.shown then
+    cover.highlight.Enabled = false
+    cover.shown = false
+  end
+
+  if cover.written.DepthMode ~= nil then
+    put(cover, "DepthMode", THROUGH)
   end
 end
 

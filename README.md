@@ -30,7 +30,7 @@ Each battery is driven by a tagged instance, tuned in VFX Forge's Properties win
 
 **Viewport Stencil**: a Part tagged `ForgeViewportStencil` marks where the window opens. Content picks a **Crack**, which grows from a seed and can raise light beams, or a **Model**, which shows the part's child model through the opening. Seed 0 makes a different crack for every player; set a Seed for one they all share.
 
-**Distortion**: a Part tagged `ForgeDistortion` sets the size. Preset picks a look (Bubble, Shockwave, Blast, Heat Haze, Lens, Vortex, Trail, Afterimage, Aura). Trail, Afterimage and Aura follow a Target or the model they sit in.
+**Distortion**: a Part tagged `ForgeDistortion` sets the size. Preset picks a look (Bubble, Shockwave, Blast, Heat Haze, Lens, Vortex, Trail, Afterimage, Aura). Trail, Afterimage and Aura follow a Target or the model they sit in. Highlight lays a color over the glass and draws a line around it, each with its own opacity; both are off until raised, are scaled by Strength, and fade in and out with the distortion.
 
 **Post FX**: a RayValue tagged `ForgePostFX`, anywhere in the workspace. Pick a look and its Strength. **Freeze** holds a captured frame over the screen, with optional color split, punch-in, inked edges and halftone dots.
 

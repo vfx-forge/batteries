@@ -16,6 +16,7 @@ const SDK = require(game:GetService("ReplicatedStorage").VFXForge.Effects.SDK)
 
 const Lighting = game:GetService("Lighting")
 
+const fade = require(script.fade)
 const trail = require(script.trail)
 const layers = require(script.layers)
 const shapes = require(script.shapes)
@@ -25,6 +26,7 @@ const skin = require(script.skin)
 
 const FORMS = { "Bubble", "Lens", "Ring", "Sheet", "Trail", "Replicate" }
 const FACING = { Lens = true, Ring = true, Sheet = true }
+const DEPTHS = { "Behind", "Through" }
 
 const effect = {}
 
@@ -171,6 +173,25 @@ const function single(_: SDK.Ctx, attrs: any): boolean
   return attrs.Form == "Trail" or value(attrs.EchoLayers) <= 1
 end
 
+-- whether an opacity row shows anything. one a modifier holds at a level reads as still, at its own value, and
+-- only what it plays says the level: a row resting at 0 is held above it by a tween from 0.5 to 0.5
+const function raised(row: any): boolean
+  if active(row) then
+    return true
+  end
+
+  return type(row) == "table" and type(row.at) == "function" and row:at(0) > 0
+end
+
+-- the glass's Highlight draws nothing of its own until a fill or an outline is asked for
+const function covered(attrs: any): boolean
+  return raised(attrs.FillOpacity) or raised(attrs.OutlineOpacity)
+end
+
+const function uncovered(_: SDK.Ctx, attrs: any): boolean
+  return not covered(attrs)
+end
+
 effect.layout = {
   "Preset",
   { title = "Emit", entries = { "Enabled", "Rate", "EmitDelay", "EmitDuration" } },
@@ -196,6 +217,7 @@ effect.layout = {
   { title = "Ripple", entries = { "Ripple", "RippleCount", "RippleSpeed" } },
   { title = "Swirl", entries = { "Swirl" } },
   { title = "Echo", entries = { "EchoLayers", "EchoSpread", "EchoFalloff" }, hidden = when("Trail") },
+  { title = "Highlight", entries = { "FillColor", "FillOpacity", "OutlineColor", "OutlineOpacity", "Depth" } },
 }
 
 function effect.params(sdk: SDK.V1): SDK.Params
@@ -424,6 +446,24 @@ function effect.params(sdk: SDK.V1): SDK.Params
         :hidden(single)
         :label("Falloff")
         :hint("How much fainter each copy is."),
+
+      FillColor = sdk.knob(Color3.new(1, 1, 1)):mod():label("Fill"):hint("The color laid over the glass, as a tint."),
+      FillOpacity = sdk.knob(0):min(0):max(1):slider(0, 1):mod():label("Fill opacity"):hint(
+        "How solid the fill is: 0 leaves the glass clear, 0.1 to 0.4 tints it, 1 hides what is behind it. It is scaled by Strength and fades in and out with the distortion, so a fill of 1 at a Strength of 0.5 is half solid."
+      ),
+      OutlineColor = sdk
+        .knob(Color3.new(1, 1, 1))
+        :mod()
+        :recolor(false)
+        :label("Outline")
+        :hint("The color of the line around the glass."),
+      OutlineOpacity = sdk.knob(0):min(0):max(1):slider(0, 1):mod():label("Outline opacity"):hint(
+        "How solid the outline is: 0 draws none, 1 draws it whole. It is scaled by Strength and fades in and out with the distortion, as the fill is."
+      ),
+      -- Through is what a Highlight is made with, so what the glass's own had before it had rows
+      Depth = sdk.knob("Through"):options(DEPTHS):hidden(uncovered):label("Depth"):hint(
+        "Through: the fill and outline show through walls. Behind: they are hidden behind what stands in front of the glass."
+      ),
     },
   }
 end
@@ -435,64 +475,6 @@ function effect.duration(_: SDK.V1, attrs: any)
   const on = if trailing(attrs) then attrs.EmitDuration + attrs.FadeIn else math.max(attrs.FadeIn, attrs.EmitDuration)
 
   return on + attrs.FadeOut
-end
-
--- how far in the distortion is at `t`: up over FadeIn, held, and down over FadeOut from `release`
-const function envelope(t: number, fadeIn: number, fadeOut: number, release: number?): number
-  if t < fadeIn then
-    return t / fadeIn
-  end
-
-  if release == nil or t < release then
-    return 1
-  end
-
-  if fadeOut <= 0 then
-    return 0
-  end
-
-  const left = 1 - math.clamp((t - release) / fadeOut, 0, 1)
-
-  -- eased in, so a shockwave or an afterimage holds most of its strength before it goes
-  return 1 - (1 - left) * (1 - left)
-end
-
--- the share of its full size it has grown to at `t`, eased out
-const function grown(t: number, from: number, time: number): number
-  if time <= 0 or t >= time then
-    return 1
-  end
-
-  const x = 1 - t / time
-
-  return from + (1 - from) * (1 - x * x)
-end
-
--- the share of its size it has at `t`, on the way to `size` over the fade out from `release`
-const function shrunk(t: number, fadeOut: number, release: number?, size: number): number
-  if release == nil or t <= release or size == 1 then
-    return 1
-  end
-
-  const p = if fadeOut <= 0 then 1 else math.clamp((t - release) / fadeOut, 0, 1)
-
-  return 1 + (size - 1) * p
-end
-
--- glass glints in the sun at full brightness however faint its bend is (measured 2026-12-07: the glint holds at every
--- Transparency, and a Reflectance, Color, Highlight or Material change leaves it, or takes the bend with it), and
--- only its area follows its size, so the last of a fade out shrinks the shape to take the glint out as the bend ends
-const TAIL_FROM = 0.3
-const TAIL_SIZE = 0.15
-
-const function tail(strength: number, t: number, release: number?): number
-  if release == nil or t <= release or strength >= TAIL_FROM then
-    return 1
-  end
-
-  const x = math.max(strength, 0) / TAIL_FROM
-
-  return TAIL_SIZE + (1 - TAIL_SIZE) * x * x * (3 - 2 * x)
 end
 
 function effect.template(_: SDK.V1)
@@ -671,6 +653,24 @@ const function failed(problem: any): string
   end
 
   return `Distortion could not build its glass ({problem}); a published game needs Allow Mesh / Image APIs on`
+end
+
+-- the fill and the outline asked of the glass's Highlight at `t` of its rows, as far in as the glass is at `strength`
+const function cover(glass: any, attrs: any, t: number, strength: number)
+  if not covered(attrs) then
+    layers.uncover(glass)
+
+    return
+  end
+
+  layers.cover(
+    glass,
+    attrs.FillColor:at(t),
+    fade.cover(attrs.FillOpacity:at(t), strength),
+    attrs.OutlineColor:at(t),
+    fade.cover(attrs.OutlineOpacity:at(t), strength),
+    if attrs.Depth == "Behind" then Enum.HighlightDepthMode.Occluded else Enum.HighlightDepthMode.AlwaysOnTop
+  )
 end
 
 -- an afterimage whose shell is built once, as it turns on. built anew for every ghost, a shell took 15 ms of work, and
@@ -854,6 +854,11 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
   const ghosts: { { born: number, pivot: CFrame, places: { CFrame }, slot: any, strength: any, scale: any } } = {}
   local version = 0
   local now = 0
+  -- every ghost is under the one Highlight, so its rows play over the train's length and not a ghost's: the start
+  -- lanes from the first ghost, waiting at the hold while ghosts are still laid, and the end lanes from when the last
+  -- one starts to go
+  const hold = math.max((ctx.duration or effect.duration(sdk, attrs)) - attrs.FadeOut, 0)
+  local release: number? = nil
 
   lookFrom(look, attrs, "Replicate")
 
@@ -888,6 +893,10 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
     end
 
     const fadeIn, fadeOut = attrs.FadeIn, attrs.FadeOut
+
+    if release == nil and not train.open then
+      release = elapsed + fadeIn
+    end
 
     if #train.queue > 0 then
       const queue = train.queue
@@ -946,6 +955,8 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
     end
 
     local newest, newestScale = nil, 1
+    -- how far in the ghost furthest in is, which the Highlight they share takes
+    local lead = 0
 
     view.camera = camera.CFrame.Position
     view.t = elapsed
@@ -967,12 +978,14 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
         continue
       end
 
-      const eased = envelope(age, fadeIn, fadeOut, fadeIn)
+      const eased = fade.envelope(age, fadeIn, fadeOut, fadeIn)
       const strength = math.clamp(ghost.strength:at(age) * eased, 0, 1)
       const scale = ghost.scale:at(age)
-        * grown(age, attrs.GrowFrom, attrs.GrowTime)
-        * shrunk(age, fadeOut, fadeIn, attrs.FadeSize)
-        * tail(eased, age, fadeIn)
+        * fade.grown(age, attrs.GrowFrom, attrs.GrowTime)
+        * fade.shrunk(age, fadeOut, fadeIn, attrs.FadeSize)
+        * fade.tail(eased, age, fadeIn)
+
+      lead = math.max(lead, strength)
 
       for i, copy in slot.copies do
         layers.place(glass, copy, ghost.places[i], pieces[i].size * scale)
@@ -999,6 +1012,7 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
     end
 
     layers.setShown(glass, #ghosts > 0)
+    cover(glass, attrs, fade.lanes(elapsed, hold, release), lead)
 
     if newest == nil then
       return
@@ -1217,14 +1231,6 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
   -- at the hold, and the end lanes play from the release; a single emit keeps its timeline as it was
   const hold = math.max((ctx.duration or effect.duration(sdk, attrs)) - fadeOut, 0)
 
-  const function lanes(elapsed: number): number
-    if release == nil or elapsed < release then
-      return math.min(elapsed, hold)
-    end
-
-    return hold + elapsed - release
-  end
-
   sdk.step(ctx, function(_, elapsed: number)
     now = elapsed
 
@@ -1261,12 +1267,12 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
       placed = target:GetPivot() * offset
     end
 
-    const t = lanes(elapsed)
-    const eased = envelope(elapsed, fadeIn, fadeOut, release)
+    const t = fade.lanes(elapsed, hold, release)
+    const eased = fade.envelope(elapsed, fadeIn, fadeOut, release)
     const scale = attrs.Scale:at(t)
-      * grown(elapsed, growFrom, growTime)
-      * shrunk(elapsed, fadeOut, release, attrs.FadeSize)
-      * tail(eased, elapsed, release)
+      * fade.grown(elapsed, growFrom, growTime)
+      * fade.shrunk(elapsed, fadeOut, release, attrs.FadeSize)
+      * fade.tail(eased, elapsed, release)
 
     const strength = math.clamp(attrs.Strength:at(t) * eased, 0, 1)
     look.wobble = math.max(attrs.Wobble:at(t), 0)
@@ -1285,6 +1291,8 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
 
       return
     end
+
+    cover(glass, attrs, t, strength)
 
     if sources then
       if bound then
