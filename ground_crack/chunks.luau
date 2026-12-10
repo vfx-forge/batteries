@@ -1,6 +1,7 @@
 const GeometryService = game:GetService("GeometryService")
 
 const look = require(script.Parent.look)
+const cache = require(script.Parent.cache)
 const floors = require(script.Parent.floors)
 const layout = require(script.Parent.layout)
 const surface = require(script.Parent.surface)
@@ -44,6 +45,8 @@ const SPARE = 0.1
 -- how long the landing's spring rings, at PACE_IN: past it, it is within 1e-4 of still and counts as landed, so a
 -- chunk that has stopped is not moved again every frame (seconds)
 const RING = 1.4
+-- how far past the moving cells the piece of a block floor broken for them reaches (studs)
+const CROP = 2
 
 export type Chunk = {
   -- the part shown: the piece, or a clip of it while a newer crack lies over it
@@ -90,12 +93,16 @@ export type Chunk = {
   scale: Vector3?,
   -- where the part shown was last put, nil when it has yet to be
   at: CFrame?,
+  -- the layer over the floor it is a piece of (see `Built.layer`), nil for a piece of the floor itself
+  layer: BasePart?,
 }
 
 export type Built = {
   chunks: { Chunk },
-  -- for each floor, in the order the floors were found: its cutters, its chunks' thickness and its pieces
-  cutters: { { BasePart } },
+  -- for each floor, in the order the floors were found: its cutter and the key its hole is kept under (see
+  -- `floors.Hole`), its chunks' thickness and its pieces
+  cutters: { (wait: () -> ()) -> BasePart? },
+  keys: { string },
   thick: { number },
   -- and its own thickness, which no chunk may drop out under
   deep: { number },
@@ -113,6 +120,10 @@ export type Built = {
   cleared: boolean,
   -- how fast the chunks land, as a share of the pace at PACE_IN; 0 lands them at once
   pace: number,
+  -- a thin layer lying over the crack's floors, a painted patch or a path, broken into the crack's cells as a floor
+  -- is: each piece rides the chunk of its cell, so the chunks keep what lay on them. answers the pieces as chunks
+  -- yet to show (see `chunks.show`), nil when the engine would not cut the layer. yields, unless the cut is kept
+  layer: (part: BasePart, wait: () -> ()) -> { Chunk }?,
 }
 
 export type Options = {
@@ -122,8 +133,13 @@ export type Options = {
   dark: number,
   fadeIn: number,
   fadeOut: number,
+  -- whether the chunks are cut to collide: in their own shapes, as the hulls the cells are
+  solid: boolean,
   next: (lo: number, hi: number) -> number,
   container: Instance,
+  -- runs work on a thread of its own, and yields the thread that calls it a frame
+  run: (work: () -> ()) -> (),
+  wait: () -> (),
 }
 
 -- what a cell's chunks share on every floor it crosses
@@ -185,12 +201,6 @@ const function cleanup(built: Built)
       piece.part:Destroy()
     end
   end
-
-  for _, list in built.cutters do
-    for _, cutter in list do
-      cutter:Destroy()
-    end
-  end
 end
 
 -- the triangle a, b, c on the plane's top as its two wedges, standing `tall` down through the floor from `y` over
@@ -224,14 +234,14 @@ const function wedges(
 end
 
 -- the crack's chunks of every floor it lies on, and the cutters that take them out of the floors: the cells that
--- move, cut from a slab under each floor's top as thick as their motion needs and the floor allows. yields. nil and
--- why when the engine refuses a cut
+-- move, cut from a slab under each floor's top as thick as their motion needs and the floor allows. yields. nil, why
+-- and the floor when the engine refuses a floor's cut
 function chunks.build(
   found: floors.Found,
   cells: { layout.Cell },
   moving: { boolean },
   opts: Options
-): (Built?, string?)
+): (Built?, string?, BasePart?)
   const plane = found.plane
   const shape = opts.shape
   const next = opts.next
@@ -284,6 +294,7 @@ function chunks.build(
   const built: Built = {
     chunks = {},
     cutters = {},
+    keys = {},
     thick = {},
     deep = {},
     pieces = {},
@@ -296,6 +307,7 @@ function chunks.build(
     key = nil,
     cleared = false,
     pace = pace,
+    layer = nil :: any,
   }
 
   for _, plan in plans do
@@ -312,27 +324,8 @@ function chunks.build(
   end
 
   const black = Color3.new(0, 0, 0)
-  -- floors of one thickness and look share a cutter, and the cutter's wedges as one part: a grid of tiles cuts one,
-  -- not one each
-  const made: { [string]: { BasePart } } = {}
   const joined: { [string]: BasePart } = {}
   const flats, rims = layout.flats(cells, moving)
-
-  const function fail(why: string): (Built?, string?)
-    cleanup(built)
-
-    for _, list in made do
-      for _, cutter in list do
-        cutter:Destroy()
-      end
-    end
-
-    for _, part in joined do
-      part:Destroy()
-    end
-
-    return nil, why
-  end
 
   for _, flat in flats do
     for k = 1, 6, 2 do
@@ -340,7 +333,9 @@ function chunks.build(
     end
   end
 
-  for f, floor in found.parts do
+  local tallest = 0
+
+  for f in found.parts do
     const side = found.sides[f]
     const floorThick = 2 * math.abs(side.axis:Dot(side.half))
     local thick = layout.thickness(floorThick, most, shape.crater)
@@ -353,171 +348,493 @@ function chunks.build(
     built.thick[f] = thick
     built.deep[f] = floorThick
     built.pieces[f] = {}
+    tallest = math.max(tallest, thick)
+  end
 
-    -- the cutter: the cells that move, as one piece of a block from over the top down the slab's thickness, so no
-    -- wall of floor stands between them. its color is the cut's walls and floor: the seams' dark
-    const key = `{thick}|{side.lift}|{floor.Color:ToHex()}|{floor.Material.Name}`
+  -- what every cut of this crack is made from, for the keys its cuts are kept under: the plane, the cells that
+  -- move as the cutters stand on them, how tall the cutters are joined and how dark
+  const crack = { plane:GetComponents() }
 
-    if made[key] == nil then
-      made[key] = {}
+  table.insert(crack, tallest)
+  table.insert(crack, opts.dark)
 
-      -- plain wedges, never mesh pieces: a cut by a mesh comes back a mesh, which the engine's occlusion culling
-      -- hides behind far smaller parts in front of it, where a union of parts draws (measured 2026-12-03). they
-      -- stand from over the floor's own top, which a curb or a step lifts off the plane
-      const y = side.lift + (ABOVE - thick) / 2
+  for i, flat in flats do
+    table.move(flat, 1, 6, #crack + 1, crack)
 
-      for i, flat in flats do
-        wedges(plane, flat, rims[i], y, thick + ABOVE, floor, floor.Color:Lerp(black, opts.dark), made[key])
-      end
+    for k = 1, 3 do
+      table.insert(crack, if rims[i][k] then 1 else 0)
+    end
+  end
 
-      const list = made[key]
-      const united, whole = pcall(function()
-        return GeometryService:UnionAsync(list[1], table.move(list, 2, #list, 1, {}), {
-          CollisionFidelity = Enum.CollisionFidelity.Box,
-          SplitApart = false,
-        })
-      end)
+  local column: BasePart? = nil
+  -- the thread the engine is joining the column for: one cancelled as its crack was cleared is dead, and the next
+  -- to ask joins the column itself rather than wait on it forever
+  local joining: thread? = nil
+  local refused = false
 
-      if not united or whole[1] == nil then
-        return fail(`{floor.Name} could not be cut`)
-      end
-
-      for i = 2, #whole do
-        whole[i]:Destroy()
-      end
-
-      joined[key] = whole[1]
+  -- the moving cells as one part: a block of them from over the top down the thickest slab, so no wall of floor
+  -- stands between them. plain wedges, never mesh pieces: a cut by a mesh comes back a mesh, which the engine's
+  -- occlusion culling hides behind far smaller parts in front of it, where a union of parts draws (measured
+  -- 2026-12-03; see the floors' own pieces below for what was measured 2026-12-10). the engine takes 25 to 70 ms to join them (measured 2026-12-10), so they are joined once, and only
+  -- when a cut it has yet to make needs them. yields, by `wait` while another thread has the engine joining them;
+  -- nil when the engine would not join them
+  const function stand(floor: BasePart, wait: () -> ()): BasePart?
+    while joining and coroutine.status(joining) ~= "dead" do
+      wait()
     end
 
-    built.cutters[f] = made[key]
-
-    const sites = {}
-
-    for k, i in kept do
-      sites[k] = plane * Vector3.new(cells[i].sx, side.lift - thick / 2, cells[i].sz)
+    if column or refused then
+      return column
     end
 
-    -- the chunks are what the cutters take out of the floor and no more nor less, so put back they fill the hole
-    -- whole: a wedge stands out past the cells to cut clean where it meets the next, and chunks cut to the cells
-    -- left that much of the hole's dark walls showing round them as they settled
-    const source = floors.source(floor)
-    const sliced, slabs = pcall(function()
-      return GeometryService:IntersectAsync(source, { joined[key] }, {
+    joining = coroutine.running()
+
+    const list = {}
+
+    for i, flat in flats do
+      wedges(plane, flat, rims[i], (ABOVE - tallest) / 2, tallest + ABOVE, floor, floor.Color, list)
+    end
+
+    const united, whole = pcall(function()
+      return GeometryService:UnionAsync(list[1], table.move(list, 2, #list, 1, {}), {
         CollisionFidelity = Enum.CollisionFidelity.Box,
         SplitApart = false,
       })
     end)
 
-    source:Destroy()
-
-    if not sliced or slabs[1] == nil then
-      return fail(`{floor.Name} could not be cut`)
+    for _, wedge in list do
+      wedge:Destroy()
     end
 
-    const slab = slabs[1]
+    if united and whole[1] then
+      for i = 2, #whole do
+        whole[i]:Destroy()
+      end
 
-    if slab:IsA("PartOperation") then
-      slab.UsePartColor = true
-      slab.Color = floor.Color
+      column = whole[1]
+    else
+      refused = true
     end
 
-    const broke, pieces = pcall(function()
-      return GeometryService:FragmentAsync(slab, sites)
+    joining = nil
+
+    return column
+  end
+
+  -- the floors still being cut, and why the first of them that could not be was not
+  local pending = 0
+  local failure: string? = nil
+  local refusing: BasePart? = nil
+
+  const function quit(why: string, floor: BasePart)
+    failure = failure or why
+    refusing = refusing or floor
+    pending -= 1
+  end
+
+  for f, floor in found.parts do
+    const side = found.sides[f]
+    const thick = built.thick[f]
+    const tint = floor.Color:Lerp(black, opts.dark)
+    -- floors of one thickness and look share a cutter: a grid of tiles stands one, not one each
+    const kind = `{thick}|{side.lift}|{tint:ToHex()}|{floor.Material.Name}`
+
+    -- the floor's cutter: a copy of the column stood at the floor's own top, which a curb or a step lifts off the
+    -- plane, down the floor's own slab. its color is the cut's walls and floor, the seams' dark. the one part cuts
+    -- the slab out of the floor and the hole into it, and a cut by it costs the engine an eighth of one by the
+    -- wedges it is joined from (measured 2026-12-10: 3.6 ms for 30). yields the first time it is asked for
+    const function cutter(wait: () -> ()): BasePart?
+      const whole = stand(floor, wait)
+
+      if whole == nil then
+        return nil
+      end
+
+      if joined[kind] == nil then
+        const stood = whole:Clone()
+
+        stood.CFrame = whole.CFrame + plane.UpVector * (side.lift - thick + tallest)
+        stood.UsePartColor = true
+        stood.Color = tint
+        stood.Material = floor.Material
+        joined[kind] = stood
+      end
+
+      return joined[kind]
+    end
+
+    const about = table.clone(crack)
+
+    table.move({ side.lift, thick, tint.R, tint.G, tint.B }, 1, 5, #about + 1, about)
+    built.cutters[f] = cutter
+    built.keys[f] = cache.key(`hole|{floor.Material.Name}`, about)
+
+    -- a block or a cylinder is broken as the plain part it is, never as the slab the cutter takes out of it: the
+    -- engine hides a piece broken from a cut part whole as soon as anything covers its middle, a rock or a crate
+    -- standing on it, where a piece broken from a plain part draws (measured 2026-12-10). a plain part has no rim to
+    -- stop the moving cells at, so the still cells beside them are broken too and their pieces let go
+    const whole = floor:IsA("Part") and (floor.Shape == Enum.PartType.Block or floor.Shape == Enum.PartType.Cylinder)
+    -- only the cells that lie on this floor split it: a cell's seed splits nothing past its own cell, so the rest
+    -- change no chunk here
+    const sites, ids = {}, {}
+    local live = 0
+
+    for i, cell in cells do
+      if not (whole or moving[i]) then
+        continue
+      end
+
+      if #surface.clip(side.rect, cell.xs, cell.zs) >= 3 then
+        const site = plane * Vector3.new(cell.sx, side.lift - thick / 2, cell.sz)
+
+        table.insert(sites, site)
+        table.insert(ids, i)
+        table.move({ site.X, site.Y, site.Z }, 1, 3, #about + 1, about)
+
+        if moving[i] then
+          live += 1
+        end
+      end
+    end
+
+    if live == 0 then
+      continue
+    end
+
+    -- the top of a plain floor as a plain part: as thick as the chunks, and of a block only as wide as the moving
+    -- cells that lie on it
+    const function top(): BasePart
+      const source = floors.source(floor)
+      const half = floor.Size / 2
+      const flat = side.axis:Abs()
+      local low, high = -half, half
+
+      if (floor :: Part).Shape == Enum.PartType.Block then
+        low, high = Vector3.one * math.huge, Vector3.one * -math.huge
+
+        for _, i in ids do
+          if not moving[i] then
+            continue
+          end
+
+          for j, x in cells[i].xs do
+            const at = floor.CFrame:PointToObjectSpace(plane * Vector3.new(x, 0, cells[i].zs[j]))
+
+            low, high = low:Min(at), high:Max(at)
+          end
+        end
+
+        low = (low - Vector3.one * CROP):Max(-half)
+        high = (high + Vector3.one * CROP):Min(half)
+      end
+
+      const over = side.axis * (built.deep[f] / 2)
+      const under = over - side.axis * thick
+
+      low = low - low * flat + over:Min(under)
+      high = high - high * flat + over:Max(under)
+      source.Size = high - low
+      source.CFrame = floor.CFrame * CFrame.new((low + high) / 2)
+
+      return source
+    end
+
+    pending += 1
+
+    const name = cache.key(`chunks{if opts.solid then "+hull" else ""}|{cache.sign(floor, about)}`, about)
+
+    -- the floors are cut on threads of their own, so a floor whose cut is kept does not wait on one whose cut is not
+    opts.run(function()
+      local parts, tags = cache.take(name)
+
+      if parts == nil or tags == nil then
+        local slab: BasePart
+
+        if whole then
+          slab = top()
+        else
+          const with = cutter(opts.wait)
+
+          if with == nil then
+            return quit(`{floor.Name} could not be cut`, floor)
+          end
+
+          -- a union's or a mesh's chunks are what the cutter takes out of the floor and no more nor less, so put
+          -- back they fill the hole whole: the cutter stands out past the cells where its wedges met
+          const source = floors.source(floor)
+          const sliced, slabs = pcall(function()
+            return GeometryService:IntersectAsync(source, { with }, {
+              CollisionFidelity = Enum.CollisionFidelity.Box,
+              SplitApart = false,
+            })
+          end)
+
+          source:Destroy()
+
+          if not sliced or slabs[1] == nil then
+            return quit(`{floor.Name} could not be cut`, floor)
+          end
+
+          slab = slabs[1]
+
+          if slab:IsA("PartOperation") then
+            slab.UsePartColor = true
+            slab.Color = floor.Color
+          end
+        end
+
+        -- a cell is a hull, so a chunk cut to collide as one collides in its own shape and leaves the seams open
+        const broke, pieces = pcall(function()
+          if opts.solid then
+            return GeometryService:FragmentAsync(slab, sites, { CollisionFidelity = Enum.CollisionFidelity.Hull })
+          end
+
+          return GeometryService:FragmentAsync(slab, sites)
+        end)
+
+        slab:Destroy()
+
+        if not broke then
+          return quit(`{floor.Name} could not be broken: {pieces}`, floor)
+        end
+
+        const made, marks = {}, {}
+
+        for _, entry in pieces do
+          -- a still cell's piece is no chunk
+          if plans[ids[entry.Index]] then
+            table.insert(made, entry.Instance)
+            table.insert(marks, entry.Index)
+          else
+            entry.Instance:Destroy()
+          end
+        end
+
+        cache.keep(name, made, marks)
+        parts, tags = made, marks
+      end
+
+      for at, piece in parts :: { BasePart } do
+        const index = ids[(tags :: { number })[at]]
+        const plan = plans[index]
+
+        if plan == nil then
+          piece:Destroy()
+
+          continue
+        end
+
+        shell(piece)
+        look.dress(piece, floor)
+
+        -- a mesh floor's pieces carry its color in their vertices, which Color would tint again; a part's carry none
+        if floor:IsA("MeshPart") then
+          piece.Color = Color3.new(1, 1, 1)
+        end
+
+        -- a Texture's pattern on the piece starts at the middle of its bounds (measured 2026-12-02), which reach a
+        -- hair past its cell where a cutter stood out past the rim
+        const cell = cells[index]
+        const xs, zs = surface.clip(side.rect, cell.xs, cell.zs)
+        const bounds = plane:PointToObjectSpace(piece.ExtentsCFrame.Position)
+        const bx, bz = bounds.X, bounds.Z
+
+        if side.axis.Y > 0.5 then
+          look.carry(floor, piece, side.toFloor * Vector3.new(bx, 0, bz))
+        end
+
+        const out = Vector3.new(plan.ox, 0, plan.oz)
+        const p = plan.parts
+
+        const kept: floors.Piece = { part = piece }
+        const outline = table.create(#xs)
+
+        for j, x in xs do
+          outline[j] = plane * Vector3.new(x, 0, zs[j])
+        end
+
+        table.insert(built.pieces[f], kept)
+        table.insert(built.chunks, {
+          part = piece,
+          piece = piece,
+          clip = nil,
+          clippedBy = {},
+          ticket = 0,
+          hidden = false,
+          floor = f,
+          cell = index,
+          entry = kept,
+          rest = piece.CFrame,
+          outline = outline,
+          -- on its own floor's top, so a chunk on a curb turns about its own rim and does not slide over it
+          hinge = plane * Vector3.new(plan.mx, side.lift, plan.mz),
+          out = plane:VectorToWorldSpace(out),
+          arrive = plan.arrive,
+          leave = plan.leave,
+          lag = plan.lag,
+          b = p[1],
+          bx = p[2],
+          bz = p[3],
+          l = p[4],
+          lx = p[5],
+          lz = p[6],
+          rise = plan.rise,
+          tilt = plan.tilt,
+          roll = plan.roll,
+          steadyTilt = plan.steadyTilt,
+          steadyRoll = plan.steadyRoll,
+          jolt = plan.jolt,
+          reach = plan.reach,
+          full = piece.Size,
+          middle = piece.CFrame:PointToObjectSpace(plane * Vector3.new(bx, side.lift - thick / 2, bz)),
+          inner = plan.q < INNER,
+          held = nil,
+          scale = nil,
+          at = nil,
+          layer = nil,
+        })
+      end
+
+      pending -= 1
     end)
+  end
 
-    slab:Destroy()
+  while pending > 0 do
+    opts.wait()
+  end
 
-    if not broke then
-      return fail(`{floor.Name} could not be broken: {pieces}`)
+  built.layer = function(part: BasePart, wait: () -> ()): { Chunk }?
+    -- a seam narrows a piece along its own X and Z, so only a layer lying flat as it was made is broken
+    if math.abs(part.CFrame.UpVector:Dot(plane.UpVector)) < 0.999 then
+      return {}
     end
 
-    for _, entry in pieces do
-      const piece = entry.Instance :: BasePart
-      const index = kept[entry.Index]
-      const plan = plans[index]
+    -- the chunk each cell's piece rides: the cell's own on the floor found first
+    const under: { [number]: Chunk } = {}
 
-      if plan == nil then
+    for _, chunk in built.chunks do
+      if chunk.layer == nil then
+        under[chunk.cell] = under[chunk.cell] or chunk
+      end
+    end
+
+    const height = plane:PointToObjectSpace(part.Position).Y
+    const about = table.clone(crack)
+    const sites, ids = {}, {}
+
+    for _, i in kept do
+      if under[i] then
+        const site = plane * Vector3.new(cells[i].sx, height, cells[i].sz)
+
+        table.insert(sites, site)
+        table.insert(ids, i)
+        table.move({ site.X, site.Y, site.Z }, 1, 3, #about + 1, about)
+      end
+    end
+
+    if #sites == 0 or built.cutters[1] == nil then
+      return {}
+    end
+
+    const name = cache.key(`layer|{cache.sign(part, about)}`, about)
+    local parts, tags = cache.take(name)
+
+    if parts == nil or tags == nil then
+      const with = built.cutters[1](wait)
+
+      if with == nil then
+        return nil
+      end
+
+      const source = floors.source(part)
+      const sliced, slabs = pcall(function()
+        return GeometryService:IntersectAsync(source, { with }, {
+          CollisionFidelity = Enum.CollisionFidelity.Box,
+          SplitApart = false,
+        })
+      end)
+
+      source:Destroy()
+
+      if not sliced then
+        return nil
+      end
+
+      const made, marks = {}, {}
+      const slab = slabs[1]
+
+      if slab then
+        const broke, pieces = pcall(function()
+          return GeometryService:FragmentAsync(slab, sites)
+        end)
+
+        for _, other in slabs do
+          other:Destroy()
+        end
+
+        if not broke then
+          return nil
+        end
+
+        for i, entry in pieces do
+          made[i], marks[i] = entry.Instance, entry.Index
+        end
+      end
+
+      cache.keep(name, made, marks)
+      parts, tags = made, marks
+    end
+
+    const riders = {}
+    -- a union painted in more colors than one, and a mesh, carry them in their vertices, which Color would tint
+    const painted = part:IsA("MeshPart") or (part:IsA("PartOperation") and not part.UsePartColor)
+
+    for at, piece in parts :: { BasePart } do
+      const below = under[ids[(tags :: { number })[at]]]
+
+      if below == nil then
         piece:Destroy()
 
         continue
       end
 
       shell(piece)
-      look.dress(piece, floor)
+      look.dress(piece, part)
 
-      -- a mesh floor's pieces carry its color in their vertices, which Color would tint again; a part's carry none
-      if floor:IsA("MeshPart") then
+      if painted then
         piece.Color = Color3.new(1, 1, 1)
       end
 
-      -- a Texture's pattern on the piece starts at the middle of its bounds (measured 2026-12-02), which reach a
-      -- hair past its cell where a cutter stood out past the rim
-      const cell = cells[index]
-      const xs, zs = surface.clip(side.rect, cell.xs, cell.zs)
-      const bounds = plane:PointToObjectSpace(piece.ExtentsCFrame.Position)
-      const bx, bz = bounds.X, bounds.Z
+      const rider = table.clone(below)
 
-      if side.axis.Y > 0.5 then
-        look.carry(floor, piece, side.toFloor * Vector3.new(bx, 0, bz))
-      end
-
-      const out = Vector3.new(plan.ox, 0, plan.oz)
-      const p = plan.parts
-
-      const kept: floors.Piece = { part = piece }
-      const outline = table.create(#xs)
-
-      for j, x in xs do
-        outline[j] = plane * Vector3.new(x, 0, zs[j])
-      end
-
-      table.insert(built.pieces[f], kept)
-      table.insert(built.chunks, {
-        part = piece,
-        piece = piece,
-        clip = nil,
-        clippedBy = {},
-        ticket = 0,
-        hidden = false,
-        floor = f,
-        cell = index,
-        entry = kept,
-        rest = piece.CFrame,
-        outline = outline,
-        -- on its own floor's top, so a chunk on a curb turns about its own rim and does not slide over it
-        hinge = plane * Vector3.new(plan.mx, side.lift, plan.mz),
-        out = plane:VectorToWorldSpace(out),
-        arrive = plan.arrive,
-        leave = plan.leave,
-        lag = plan.lag,
-        b = p[1],
-        bx = p[2],
-        bz = p[3],
-        l = p[4],
-        lx = p[5],
-        lz = p[6],
-        rise = plan.rise,
-        tilt = plan.tilt,
-        roll = plan.roll,
-        steadyTilt = plan.steadyTilt,
-        steadyRoll = plan.steadyRoll,
-        jolt = plan.jolt,
-        reach = plan.reach,
-        full = piece.Size,
-        middle = piece.CFrame:PointToObjectSpace(plane * Vector3.new(bx, side.lift - thick / 2, bz)),
-        inner = plan.q < INNER,
-        held = nil,
-        scale = nil,
-        at = nil,
-      })
+      rider.part = piece
+      rider.piece = piece
+      rider.clip = nil
+      rider.clippedBy = {}
+      rider.ticket = 0
+      rider.hidden = false
+      rider.entry = { part = piece }
+      rider.rest = piece.CFrame
+      rider.full = piece.Size
+      rider.middle = piece.CFrame:PointToObjectSpace(piece.ExtentsCFrame.Position)
+      rider.scale = nil
+      rider.at = nil
+      rider.layer = part
+      table.insert(riders, rider)
     end
+
+    return riders
   end
 
-  for _, part in joined do
-    part:Destroy()
+  -- the column and the cutters stood from it are never parented, and a later cut may ask for them: another crack's
+  -- over this one's chunks, or the floor's with a hole more. they are left to be collected with the crack
+  if failure then
+    cleanup(built)
+
+    return nil, failure, refusing
   end
 
-  return built, nil
+  return built, nil, nil
 end
 
 -- how a chunk's cell slopes, where its middle goes and how far it turns, at `depth` and `rough`
@@ -669,20 +986,23 @@ const function hide(chunk: Chunk)
   sync(chunk)
 end
 
--- whether a hole's cutters reach a chunk: its circle first, then each wedge's, since a fissure's circle takes in a
--- whole Length about its start and would clip every older chunk beside it
+-- whether a hole reaches a chunk: its circle first, then the circle about each triangle its cutter stands on,
+-- since a fissure's circle takes in a whole Length about its start and would clip every older chunk beside it
 const function under(hole: floors.Hole, chunk: Chunk, up: Vector3): boolean
   if (hole.at - chunk.hinge).Magnitude >= hole.reach + chunk.reach then
     return false
   end
 
-  -- across the floor's plane, against each wedge's triangle: its X runs through the floor
-  for _, cutter in hole.cutters do
-    const apart = cutter.Position - chunk.hinge
-    const flat = apart - up * apart:Dot(up)
-    const size = cutter.Size
+  const flats = hole.flats
 
-    if flat.Magnitude < math.sqrt(size.Y * size.Y + size.Z * size.Z) / 2 + chunk.reach then
+  for k = 1, #flats, 3 do
+    const a, b, c = flats[k], flats[k + 1], flats[k + 2]
+    const middle = (a + b + c) / 3
+    const apart = middle - chunk.hinge
+    const flat = apart - up * apart:Dot(up)
+    const wide = math.max((a - middle).Magnitude, (b - middle).Magnitude, (c - middle).Magnitude)
+
+    if flat.Magnitude < wide + chunk.reach then
       return true
     end
   end
@@ -735,7 +1055,7 @@ end
 -- floor `index`'s chunks give way to the newer cracks' holes shown over them: a chunk one crosses is swapped for a
 -- clip of it with their cutters taken out, and one they take whole is hidden; with none over it, the chunk is
 -- itself again. the clips are cut on threads `run` starts, and each shows once cut
-function chunks.yield(built: Built, index: number, newer: { floors.Hole }, run: (work: () -> ()) -> ())
+function chunks.yield(built: Built, index: number, newer: { floors.Hole }, run: (work: () -> ()) -> (), wait: () -> ())
   const read = {}
 
   for _, chunk in built.chunks do
@@ -800,7 +1120,7 @@ function chunks.yield(built: Built, index: number, newer: { floors.Hole }, run: 
       const cutters = {}
 
       for hole in over do
-        table.move(hole.cutters, 1, #hole.cutters, #cutters + 1, cutters)
+        table.insert(cutters, hole.cutter(wait))
       end
 
       chunk.piece.Archivable = true
@@ -812,9 +1132,13 @@ function chunks.yield(built: Built, index: number, newer: { floors.Hole }, run: 
       source.Size = chunk.full
       source.CFrame = chunk.rest
 
+      -- a chunk that collides is clipped to collide in what is left of its shape
+      const solid = chunk.piece.CanCollide
       const ok, result = pcall(function()
         return GeometryService:SubtractAsync(source, cutters, {
-          CollisionFidelity = Enum.CollisionFidelity.Box,
+          CollisionFidelity = if solid
+            then Enum.CollisionFidelity.PreciseConvexDecomposition
+            else Enum.CollisionFidelity.Box,
           SplitApart = false,
         })
       end)
@@ -842,16 +1166,17 @@ function chunks.yield(built: Built, index: number, newer: { floors.Hole }, run: 
       end
 
       const clip = result[1]
-      const floor = built.found.parts[chunk.floor]
+      const floor = chunk.layer or built.found.parts[chunk.floor]
       -- the clip keeps the piece's CFrame, but a Texture's pattern starts at the middle of what is left of it
       -- (measured 2026-12-02)
       const left = built.plane:PointToObjectSpace(clip.ExtentsCFrame.Position)
 
       shell(clip)
+      clip.CanCollide = solid
       look.dress(clip, floor)
       const side = built.found.sides[chunk.floor]
 
-      if side.axis.Y > 0.5 then
+      if chunk.layer == nil and side.axis.Y > 0.5 then
         look.carry(floor, clip, side.toFloor * Vector3.new(left.X, 0, left.Z))
       end
 
@@ -875,9 +1200,44 @@ function chunks.yield(built: Built, index: number, newer: { floors.Hole }, run: 
   end
 end
 
+-- a layer's pieces (see `Built.layer`) show with the crack and ride its chunks from here on, colliding where the
+-- chunks they ride do
+function chunks.show(built: Built, riders: { Chunk })
+  if built.cleared then
+    for _, rider in riders do
+      rider.piece:Destroy()
+    end
+
+    return
+  end
+
+  -- each rides the chunk of its cell as far as that one is held, which is worked out again with them in
+  built.key = nil
+
+  for _, rider in riders do
+    for _, chunk in built.chunks do
+      if chunk.cell == rider.cell and chunk.layer == nil then
+        rider.piece.CanCollide = chunk.piece.CanCollide
+
+        break
+      end
+    end
+
+    table.insert(built.chunks, rider)
+    table.insert(built.pieces[rider.floor], rider.entry)
+    rider.piece.Parent = built.container
+  end
+end
+
+-- a crack cut ahead of its emit and never shown: its pieces go, and what the engine cut stays kept (see `cache`)
+-- for the crack that plays
+function chunks.drop(built: Built)
+  built.cleared = true
+  cleanup(built)
+end
+
 -- the crack has ended: every chunk goes back to rest as it is, clipped or hidden, and stays until the floors drop
--- it with the copy that holds its hole, so nothing shows over a newer crack or leaves a hole bare. the cutters are
--- never parented, and a cut still running may hold them, so they are left to be collected
+-- it with the copy that holds its hole, so nothing shows over a newer crack or leaves a hole bare
 function chunks.clear(built: Built)
   built.cleared = true
 

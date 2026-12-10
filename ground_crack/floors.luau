@@ -4,6 +4,7 @@ const MaterialService = game:GetService("MaterialService")
 const CollectionService = game:GetService("CollectionService")
 
 const look = require(script.Parent.look)
+const cache = require(script.Parent.cache)
 const surface = require(script.Parent.surface)
 
 const floors = {}
@@ -28,31 +29,68 @@ const GIVE_UP = 2
 const THIN = 0.001
 -- how far over or under the plane a neighbor's top may lie and still break with it, as a curb or a step (studs)
 const STEP = 2
+-- how far over a floor's top a layer lying on it may reach and still be cut with it (the cutters stand a stud over
+-- the top), how many layers deep the ground is looked for, the least top a lid has (square studs) and the most lids
+-- a crack cuts
+const LID = 0.9
+const LAYERS = 3
+const LID_AREA = 12
+const LIDS = 4
 -- how far over another floor's top one must lie to hide it where it covers it (studs)
 const OVER = 1e-3
 -- the samples along each side of the reach's square that find a floor covered by others
 const COVER_SAMPLES = 12
--- how far from a hole a cell of a studded piece's grid keeps its studs: past the cutters' reach out of their cells
+-- how far from a hole a cell of a studded piece's grid keeps its studs: past the cutter's reach out of its cells
 const STUD_CLEAR = 0.3
+-- how far past a hole's cells the piece of floor cut for it reaches (studs)
+const ROUND = 1.5
+-- how thick a layer over the floor must be for its copy to collide: a thinner one is a coat of paint, and feet rest
+-- on the floor under it (studs)
+const LID_SOLID = 0.2
 
 export type Filter = { mode: string, tag: string, group: string, respectCanCollide: boolean }
-export type Found = { plane: CFrame, parts: { BasePart }, sides: { surface.Side } }
+-- `left` says why the part hit was left as it lies, where the floors are the ones beside it
+export type Found = { plane: CFrame, parts: { BasePart }, sides: { surface.Side }, left: string? }
 
--- a crack's hole in one floor: the parts cut out of it, the crack's own (a cut uses them and leaves them), the crack's
--- middle and how far from it its chunks reach (studs), the triangles the cutters stand on (world space, three
--- corners to each), and `seq`, which orders the holes on a floor, oldest first; `join` sets it
-export type Hole = { cutters: { BasePart }, at: Vector3, reach: number, flats: { Vector3 }, seq: number }
+-- a crack's hole in one floor: `cutter` answers the part cut out of it, the crack's own (a cut uses it and leaves
+-- it), yielding the first time while the engine joins it, by the `wait` it is handed while another thread has it
+-- joined, and nil when the engine would not; `key` names what that part is made from, so a cut by it can be kept
+-- (see `cache`). the crack's middle and how far from it its chunks reach
+-- (studs), the triangles the cutter stands on (world space, three corners to each), and `seq`, which orders the
+-- holes on a floor, oldest first; `join` sets it. `solid` asks for the floor it is cut into to be walked as it is
+-- broken (see `Copy`)
+export type Hole = {
+  cutter: (wait: () -> ()) -> BasePart?,
+  key: string?,
+  solid: boolean,
+  at: Vector3,
+  reach: number,
+  flats: { Vector3 },
+  seq: number,
+}
 -- a part of a crack's on one floor, shown with the copy that holds its hole unless it is hidden. `spare` is a part
 -- it stands in for, kept out of sight and gone with it
 export type Piece = { part: BasePart, spare: BasePart?, hidden: boolean? }
 -- one crack's hold on its floors, for `keep`, and where each floor was as it was cut
-export type Ticket = { found: Found, container: Instance, who: {}, frames: { CFrame }, sizes: { Vector3 } }
+-- `solid` says whether every one of them is walked as it is broken
+export type Ticket = {
+  found: Found,
+  container: Instance,
+  who: {},
+  frames: { CFrame },
+  sizes: { Vector3 },
+  solid: boolean,
+}
 -- what this module keeps for each floor any crack is cut into: the copy that shows in its place, the holes cut into
 -- it and those the running cut holds, and whether a cut is due or running. a floor's first copy waits out of sight
--- until the crack's other floors have theirs. kept across emits, as one floor's copy holds every crack on it
+-- until the crack's other floors have theirs. kept across emits, as one floor's copy holds every crack on it. a
+-- `solid` floor is walked as it is broken: its copy and every crack's pieces on it collide in their own shapes, and
+-- each crack on it turns the floor's own CanCollide off for as long as it shows. the first crack on a floor decides
+-- it for all that join it, so no crack's hole there is ever left with nothing to stand on
 type Copy = {
   copy: Instance?,
   axis: Vector3,
+  solid: boolean,
   holes: { [Hole]: true },
   cutWith: { [Hole]: true },
   cuttingWith: { [Hole]: true }?,
@@ -67,6 +105,37 @@ type Copy = {
 const copies: { [BasePart]: Copy } = {}
 -- counts the holes made, so a floor knows its newest
 local sequence = 0
+
+-- whether a part is solid ground: one whose CanCollide a crack on it has turned off still is
+const function collides(part: BasePart): boolean
+  const held = copies[part]
+
+  return part.CanCollide or (held ~= nil and held.solid)
+end
+
+-- whether a crack that asks for it, or any crack, would have `floor` walked as it is broken
+const function solidOn(floor: BasePart, asked: boolean): boolean
+  const held = copies[floor]
+
+  if held then
+    return held.solid
+  end
+
+  return asked and floor.CanCollide
+end
+
+-- a copy's collision, the one part or every part of a Folder of them
+const function harden(copy: Instance, on: boolean)
+  if copy:IsA("BasePart") then
+    copy.CanCollide = on
+  end
+
+  for _, part in copy:GetDescendants() do
+    if part:IsA("BasePart") then
+      part.CanCollide = on
+    end
+  end
+end
 
 const function inCharacter(instance: Instance): boolean
   local at = instance.Parent
@@ -164,7 +233,7 @@ const function cast(origin: Vector3, direction: Vector3, params: RaycastParams, 
       continue
     end
 
-    if seen and not (solid and not part.CanCollide) then
+    if seen and not (solid and not collides(part :: BasePart)) then
       local top = #lying + 1
       local under = hit
 
@@ -222,11 +291,12 @@ const function topAxis(part: BasePart, up: Vector3): Vector3?
   return nil
 end
 
--- whether the part's top along `axis` is its whole box face, a rectangle: a ball's or a cylinder's is round, and a
--- wedge's is a triangle on two of its faces (a MeshPart's or a union's outline is left to the flatness rays)
+-- whether the part's top along `axis` is a flat face of its box: a block's is, and a cylinder's two ends, which are
+-- round, so the flatness rays leave out where the box runs on past the rim; a ball's is not, and a wedge's is a
+-- triangle on two of its faces (a MeshPart's or a union's outline is left to the flatness rays too)
 const function rectangular(part: BasePart, axis: Vector3): boolean
   if part:IsA("Part") then
-    return part.Shape == Enum.PartType.Block
+    return part.Shape == Enum.PartType.Block or (part.Shape == Enum.PartType.Cylinder and math.abs(axis.X) > 0.5)
   end
 
   if part:IsA("WedgePart") then
@@ -338,52 +408,23 @@ end
 -- over or under it, under `origin`, they show from over it within the crack's reach, and they run on past it or meet
 -- one that does at their own height (see `surface.floors`). a prop on the floor, a crate or a rock, is let be. nil
 -- and why when the floor hit cannot be cracked
-const function land(
-  hit: RaycastResult,
-  origin: Vector3,
+-- the floors beside the one a crack landed on, as `land` takes them in: each part with a flat top facing the
+-- plane's way near its height, and that top as the plane sees it
+const function beside(
+  part: BasePart,
+  plane: CFrame,
+  height: number,
   reach: number,
   params: RaycastParams,
-  filter: Filter
-): (Found?, string?)
-  const part = hit.Instance :: BasePart
-
-  if part:IsA("Terrain") then
-    return nil, "it landed on Terrain, which cannot be broken: only parts can"
-  end
-
-  if not fixed(part) then
-    return nil, `{part.Name} is not anchored, so it cannot be cracked`
-  end
-
-  const up = hit.Normal
-  const axis = topAxis(part, up)
-
-  -- the chunks are cut from a slab of the part's box under its top, so a curve is refused
-  if axis == nil or not rectangular(part, axis) then
-    return nil, `the face of {part.Name} under it is not flat`
-  end
-
-  const why = surfaced(part, axis)
-
-  if why then
-    return nil, why
-  end
-
-  -- the plane's right runs along the floor, so the hole's square follows its edges
-  local right = part.CFrame:VectorToWorldSpace(if math.abs(axis.X) < 0.5 then Vector3.xAxis else Vector3.zAxis)
-
-  right = (right - up * right:Dot(up)).Unit
-
-  const plane = CFrame.fromMatrix(hit.Position, right, up)
-  const height = (origin - hit.Position):Dot(up)
-  -- a crack on a part with CanCollide off takes in its like beside it
-  const solid = filter.respectCanCollide and part.CanCollide
-  const parts = { part }
-  const sides = { sideOf(part, plane, axis) }
+  solid: boolean
+): ({ BasePart }, { surface.Side })
+  const up = plane.UpVector
+  const parts, sides = {}, {}
   const overlap = OverlapParams.new()
 
   overlap.CollisionGroup = params.CollisionGroup
-  overlap.RespectCanCollide = solid
+  -- read below, as a floor a crack has turned CanCollide off on is solid ground still
+  overlap.RespectCanCollide = false
   overlap.FilterType = params.FilterType
   overlap.FilterDescendantsInstances = params.FilterDescendantsInstances
 
@@ -395,6 +436,10 @@ const function land(
 
   for _, other in near do
     if other == part or other:IsA("Terrain") or other.Transparency >= 1 or not fixed(other) or inCharacter(other) then
+      continue
+    end
+
+    if solid and not collides(other) then
       continue
     end
 
@@ -412,6 +457,95 @@ const function land(
       table.insert(sides, side)
     end
   end
+
+  return parts, sides
+end
+
+-- with `spare`, a hit that cannot be cut itself (Terrain, a curve, an uneven top, a loose part) is no reason to
+-- refuse: it is left as it lies, and the floors beside it that can be cut are the crack's
+const function land(
+  hit: RaycastResult,
+  origin: Vector3,
+  reach: number,
+  params: RaycastParams,
+  filter: Filter,
+  spare: boolean?
+): (Found?, string?)
+  const part = hit.Instance :: BasePart
+  local axis: Vector3? = nil
+  local why: string? = nil
+
+  if part:IsA("Terrain") then
+    why = "it landed on Terrain, which cannot be broken: only parts can"
+  elseif not fixed(part) then
+    why = `{part.Name} is not anchored, so it cannot be cracked`
+  else
+    axis = topAxis(part, hit.Normal)
+
+    -- the chunks are cut from a slab of the part's box under its top, so a curve is refused
+    if axis == nil or not rectangular(part, axis) then
+      why = `the face of {part.Name} under it is not flat`
+    else
+      why = surfaced(part, axis)
+    end
+  end
+
+  if why and not spare then
+    return nil, why
+  end
+
+  -- a hit left as it lies keeps the first place among the floors, so those beside it are judged as beside a floor
+  const spared = why ~= nil
+  const left = why
+  -- its box's own top way where it has one, since a mesh's uneven top faces any way; else straight up
+  const up = if not spared then hit.Normal elseif axis then part.CFrame:VectorToWorldSpace(axis) else Vector3.yAxis
+
+  -- the plane's right runs along the floor, so the hole's square follows its edges
+  local right = if axis
+    then part.CFrame:VectorToWorldSpace(if math.abs(axis.X) < 0.5 then Vector3.xAxis else Vector3.zAxis)
+    else Vector3.xAxis
+
+  right = (right - up * right:Dot(up)).Unit
+
+  local plane = CFrame.fromMatrix(hit.Position, right, up)
+  local height = (origin - hit.Position):Dot(up)
+  -- a crack on a part with CanCollide off takes in its like beside it
+  const solid = filter.respectCanCollide and collides(part)
+
+  if spared then
+    -- the crack lies on the floors it cuts: the plane settles on the top nearest the hit's height
+    local nearest: number? = nil
+
+    for _, side in select(2, beside(part, plane, height, reach, params, solid)) do
+      if nearest == nil or math.abs(side.lift) < math.abs(nearest) then
+        nearest = side.lift
+      end
+    end
+
+    if nearest == nil then
+      return nil, why
+    end
+
+    plane *= CFrame.new(0, nearest, 0)
+    height -= nearest
+  end
+
+  const parts, sides = beside(part, plane, height, reach, params, solid)
+
+  table.insert(parts, 1, part)
+  table.insert(
+    sides,
+    1,
+    if axis
+      then sideOf(part, plane, axis)
+      else {
+        rect = { cx = 0, cz = 0, rx = 1, rz = 0, hx = 0, hz = 0 },
+        lift = 0,
+        toFloor = part.CFrame:Inverse() * plane,
+        axis = Vector3.yAxis,
+        half = Vector3.zero,
+      }
+  )
 
   const rects, lifts = {}, {}
 
@@ -451,7 +585,7 @@ const function land(
     index[p] = i
   end
 
-  const dropped = {}
+  const dropped = { [1] = spared or nil }
 
   for _, ring in FLAT_RINGS do
     for i = 1, FLAT_RAYS do
@@ -466,20 +600,22 @@ const function land(
       const f = if ray then index[ray.Instance] else nil
 
       if f and math.abs(off - shownSides[f].lift) > ON_PLANE then
-        if f == 1 then
+        if f == 1 and not spare then
           return nil, `the top of {shown[1].Name} is not flat under the crack`
         end
 
+        why = why or `the top of {shown[1].Name} is not flat under the crack`
         dropped[f] = true
       end
 
       -- over a floor's box but nothing there at its top: a MeshPart's or a union's outline is not its box
       for g, side in shownSides do
         if surface.inside({ side.rect }, x, z) and off < side.lift - ON_PLANE then
-          if g == 1 then
+          if g == 1 and not spare then
             return nil, `the top of {shown[1].Name} does not fill its box under the crack`
           end
 
+          why = why or `the top of {shown[1].Name} does not fill its box under the crack`
           dropped[g] = true
         end
       end
@@ -495,12 +631,17 @@ const function land(
     end
   end
 
-  return { plane = plane, parts = kept, sides = keptSides }, nil
+  if #kept == 0 then
+    return nil, why
+  end
+
+  return { plane = plane, parts = kept, sides = keptSides, left = left }, nil
 end
 
 -- the floors a crack `reach` studs in reach lands on, found down from `origin` for `range` studs: the part hit and
--- the parts beside it whose tops face the same way near its height. answers nil and why when there is none, or it
--- cannot be cut
+-- the parts beside it whose tops face the same way near its height. answers nil and why when there is none, or none
+-- of it can be cut. where the part hit cannot be cut and one beside it can, that one is the crack's, and the part
+-- hit is left whole
 function floors.find(
   origin: Vector3,
   range: number,
@@ -527,6 +668,40 @@ function floors.find(
     end
 
     first = first or why
+  end
+
+  -- a thin layer over the ground that cannot be cut itself, a painted patch or a path laid as a union, is passed
+  -- through to the ground it lies on, where the cutters still reach up through it (see `floors.lids`)
+  if params.FilterType == Enum.RaycastFilterType.Exclude then
+    local over = chain[#chain]
+
+    for _ = 1, LAYERS do
+      params:AddToFilter(over.Instance)
+
+      const under = cast(origin, Vector3.new(0, -range, 0), params, filter.respectCanCollide)
+
+      if under == nil or over.Position.Y - under[#under].Position.Y > LID then
+        break
+      end
+
+      for _, hit in under do
+        const found = land(hit, origin, reach, params, filter)
+
+        if found then
+          return found, nil
+        end
+      end
+
+      over = under[#under]
+    end
+  end
+
+  -- mixed ground: the floors beside the ground it landed on, that ground left as it lies. asked last, so a patch
+  -- over ground that can be cut still gives way to it
+  const around = land(chain[#chain], origin, reach, rayParams(filter, exclude), filter, true)
+
+  if around then
+    return around, nil
   end
 
   return nil, first
@@ -594,11 +769,14 @@ function floors.source(floor: BasePart): BasePart
   return source
 end
 
--- `source` with `cutters` taken out of it, or nil when the cut failed and false when it took everything
-const function subtract(source: BasePart, cutters: { BasePart }): (BasePart | false)?
+-- `source` with `cutters` taken out of it, or nil when the cut failed and false when it took everything. `solid`
+-- has it collide in its own shape, hole and all: a box would cover the hole
+const function subtract(source: BasePart, cutters: { BasePart }, solid: boolean): (BasePart | false)?
   const ok, result = pcall(function()
     return GeometryService:SubtractAsync(source, cutters, {
-      CollisionFidelity = Enum.CollisionFidelity.Box,
+      CollisionFidelity = if solid
+        then Enum.CollisionFidelity.PreciseConvexDecomposition
+        else Enum.CollisionFidelity.Box,
       SplitApart = false,
     })
   end)
@@ -624,6 +802,63 @@ const function subtract(source: BasePart, cutters: { BasePart }): (BasePart | fa
   end
 
   bare(holed)
+
+  return holed
+end
+
+-- the key a cut of `part` by these holes is kept under, `kind` and `numbers` telling it from the part's other cuts;
+-- nil when a hole has no key
+const function named(kind: string, part: BasePart, holes: { Hole }, numbers: { number }): string?
+  const keys = {}
+
+  for _, hole in holes do
+    if hole.key == nil then
+      return nil
+    end
+
+    table.insert(keys, `{#hole.key}:{hole.key}`)
+  end
+
+  table.sort(keys)
+
+  return cache.key(`{kind}|{cache.sign(part, numbers)}|{table.concat(keys)}`, numbers)
+end
+
+-- `source` with the holes' cutters and `more` taken out of it, as `subtract` answers. a cut kept under `name` costs
+-- the engine nothing and stands no cutter
+const function carve(
+  source: BasePart,
+  holes: { Hole },
+  more: { BasePart },
+  name: string?,
+  wait: () -> (),
+  solid: boolean
+): (BasePart | false)?
+  if name then
+    const kept = cache.take(name)
+
+    if kept then
+      return kept[1] or false
+    end
+  end
+
+  const cutters = table.clone(more)
+
+  for _, hole in holes do
+    const cutter = hole.cutter(wait)
+
+    if cutter == nil then
+      return nil
+    end
+
+    table.insert(cutters, cutter)
+  end
+
+  const holed = subtract(source, cutters, solid)
+
+  if name and holed ~= nil then
+    cache.keep(name, if holed then { holed } else {})
+  end
 
   return holed
 end
@@ -662,7 +897,7 @@ end
 -- top's own axes, toward the corner its pattern and studs start from, so each draws them where the floor does. a
 -- union draws no studs (measured 2026-12-07), so on a studded top a piece keeps only the cells of the stud grid a
 -- hole comes near and plain parts take the rest. nil when a cut failed
-const function split(floor: Part, axis: Vector3, holes: { Hole }): Folder?
+const function split(floor: Part, axis: Vector3, holes: { Hole }, wait: () -> (), solid: boolean): Folder?
   const along, across = surface.anchor(axis)
   const size = floor.Size
   const hx, hz = math.abs(along:Dot(size)) / 2, math.abs(across:Dot(size)) / 2
@@ -685,13 +920,12 @@ const function split(floor: Part, axis: Vector3, holes: { Hole }): Folder?
   for _, hole in holes do
     const raw = { math.huge, -math.huge, math.huge, -math.huge }
 
-    for _, cutter in hole.cutters do
-      const at = floor.CFrame:PointToObjectSpace(cutter.ExtentsCFrame.Position)
-      const reach = cutter.ExtentsSize.Magnitude / 2 + 1
+    for _, corner in hole.flats do
+      const at = floor.CFrame:PointToObjectSpace(corner)
       const x, z = along:Dot(at), across:Dot(at)
 
-      raw[1], raw[2] = math.min(raw[1], x - reach), math.max(raw[2], x + reach)
-      raw[3], raw[4] = math.min(raw[3], z - reach), math.max(raw[4], z + reach)
+      raw[1], raw[2] = math.min(raw[1], x - ROUND), math.max(raw[2], x + ROUND)
+      raw[3], raw[4] = math.min(raw[3], z - ROUND), math.max(raw[4], z + ROUND)
     end
 
     table.insert(clusters, { holes = { hole }, raw = raw, span = lay(raw) })
@@ -774,12 +1008,7 @@ const function split(floor: Part, axis: Vector3, holes: { Hole }): Folder?
       continue
     end
 
-    const taken = {}
     const spares = {}
-
-    for _, hole in cluster.holes do
-      table.move(hole.cutters, 1, #hole.cutters, #taken + 1, taken)
-    end
 
     if studs then
       const triangles = {}
@@ -800,7 +1029,6 @@ const function split(floor: Part, axis: Vector3, holes: { Hole }): Folder?
 
         spare.Anchored = true
         spare.Size, spare.CFrame = box(rect[1], rect[2], rect[3], rect[4], 1)
-        table.insert(taken, spare)
         table.insert(spares, spare)
       end
     end
@@ -809,7 +1037,9 @@ const function split(floor: Part, axis: Vector3, holes: { Hole }): Folder?
 
     piece.Size, piece.CFrame = box(left, right, back, front, 0)
 
-    const holed = subtract(piece, taken)
+    const name =
+      named(if solid then "piece+solid" else "piece", floor, cluster.holes, { left, right, back, front, studs or 0 })
+    const holed = carve(piece, cluster.holes, spares, name, wait, solid)
 
     piece:Destroy()
 
@@ -837,20 +1067,13 @@ end
 
 -- the floor with every hole cut out of it, or nil when the cut failed. a cut that takes the whole floor answers
 -- an empty Folder, and a block floor a Folder of its pieces
-const function cut(floor: BasePart, axis: Vector3, holes: { Hole }): Instance?
-  const cutters = {}
-
-  for _, hole in holes do
-    table.move(hole.cutters, 1, #hole.cutters, #cutters + 1, cutters)
-  end
-
+const function cut(floor: BasePart, axis: Vector3, holes: { Hole }, wait: () -> (), solid: boolean): Instance?
   if blocky(floor) then
-    return split(floor :: Part, axis, holes)
+    return split(floor :: Part, axis, holes, wait, solid)
   end
 
   const source = floors.source(floor)
-
-  const holed = subtract(source, cutters)
+  const holed = carve(source, holes, {}, named(if solid then "floor+solid" else "floor", floor, holes, {}), wait, solid)
 
   source:Destroy()
 
@@ -881,7 +1104,7 @@ end
 
 -- cuts the floor again with every live hole, if a cut is due and none is running, and swaps the new copy in. the
 -- pieces of the holes the new copy holds show in the same frame, and those of cracks that have ended go with it
-const function service(floor: BasePart, container: Instance, who: any)
+const function service(floor: BasePart, container: Instance, who: any, wait: () -> ())
   const held = copies[floor]
 
   if held == nil or not held.again or held.cutting or held.failed then
@@ -905,7 +1128,7 @@ const function service(floor: BasePart, container: Instance, who: any)
   held.cutting = who
   held.cuttingWith = with
 
-  const made = cut(floor, held.axis, holes)
+  const made = cut(floor, held.axis, holes, wait, held.solid)
 
   held.cuttingWith = nil
 
@@ -944,6 +1167,9 @@ const function service(floor: BasePart, container: Instance, who: any)
 
   -- the floor still shows while its first copy waits, and the two would fight for the same pixels
   const first = held.copy == nil or held.waiting
+
+  -- the new copy collides before the old one goes, so a walked floor is never without one
+  harden(made, held.solid)
 
   if held.copy then
     held.copy:Destroy()
@@ -989,20 +1215,12 @@ const function service(floor: BasePart, container: Instance, who: any)
   end
 end
 
--- whether a hole's cutters reach through the floor's face along its own `normal`
+-- whether a hole reaches through the floor's face along its own `normal`
 const function breaks(floor: BasePart, hole: Hole, normal: Vector3): boolean
   const face = math.abs((floor.Size / 2):Dot(normal))
 
-  for _, cutter in hole.cutters do
-    const at = floor.CFrame:ToObjectSpace(cutter.ExtentsCFrame)
-    const half = cutter.ExtentsSize / 2
-    -- how far the cutter's box reaches along the normal, in the floor's space
-    const reach = at.Position:Dot(normal)
-      + math.abs(at.RightVector:Dot(normal)) * half.X
-      + math.abs(at.UpVector:Dot(normal)) * half.Y
-      + math.abs(at.LookVector:Dot(normal)) * half.Z
-
-    if reach >= face - ON_PLANE then
+  for _, corner in hole.flats do
+    if floor.CFrame:PointToObjectSpace(corner):Dot(normal) >= face - ON_PLANE then
       return true
     end
   end
@@ -1014,16 +1232,20 @@ end
 -- copies, yielding until each copy holding the hole shows. takes the crack's pieces, one list for each floor: they
 -- show with the copy that holds their hole and go when a copy without their hole replaces it, so no frame shows a
 -- hole without its pieces or pieces without their hole. `yield` hears, in the frame they show, the holes of newer
--- cracks shown on a floor, for that floor's pieces to give way to. answers nil and why when it cannot
+-- cracks shown on a floor, for that floor's pieces to give way to. answers nil, why and the floor that refused its
+-- cut when it cannot
 function floors.join(
   sdk: any,
   ctx: any,
   found: Found,
   holes: { Hole },
   pieces: { { Piece } },
-  yield: (index: number, newer: { Hole }) -> ()
-): (Ticket?, string?)
+  yield: (index: number, newer: { Hole }) -> (),
+  run: (work: () -> ()) -> (),
+  wait: () -> ()
+): (Ticket?, string?, BasePart?)
   const container = sdk.container(ctx)
+  local walked = true
   const who = {}
 
   for _, floor in found.parts do
@@ -1034,7 +1256,7 @@ function floors.join(
         drop(list)
       end
 
-      return nil, `{floor.Name} could not be cut`
+      return nil, `{floor.Name} could not be cut`, floor
     end
   end
 
@@ -1047,6 +1269,7 @@ function floors.join(
       held = {
         copy = nil,
         axis = found.sides[i].axis,
+        solid = holes[i].solid and floor.CanCollide,
         holes = {},
         cutWith = {},
         cuttingWith = nil,
@@ -1061,6 +1284,13 @@ function floors.join(
     end
 
     const hole = holes[i]
+
+    walked = walked and held.solid
+
+    -- the crack's chunks collide where the floor is walked, whatever the crack asked for
+    for _, piece in pieces[i] do
+      piece.part.CanCollide = held.solid
+    end
 
     hole.seq = sequence
     held.holes[hole] = true
@@ -1135,7 +1365,10 @@ function floors.join(
     local ready = true
 
     for i, floor in found.parts do
-      service(floor, container, who)
+      -- each floor's cut runs on a thread of its own, as its chunks' does
+      run(function()
+        service(floor, container, who, wait)
+      end)
 
       const held = copies[floor]
 
@@ -1143,7 +1376,7 @@ function floors.join(
         stop()
         leave()
 
-        return nil, `{floor.Name} could not be cut`
+        return nil, `{floor.Name} could not be cut`, floor
       end
 
       if held == nil or held.copy == nil or not held.cutWith[holes[i]] then
@@ -1162,7 +1395,7 @@ function floors.join(
       return nil, "the ground could not be cut in time"
     end
 
-    sdk.wait(ctx, 1e-3)
+    wait()
   end
 
   stop()
@@ -1198,6 +1431,17 @@ function floors.join(
 
     sdk.getWriter(ctx, floor, "LocalTransparencyModifier"):set(1)
 
+    -- a walked floor gives its collision to its copy and the chunks, which show and collide by now. through a
+    -- writer too, so it is solid again as the last crack on it ends, however that crack ends
+    const held = copies[floor]
+
+    if held and held.solid and held.copy and held.copy.Parent then
+      -- a part that collides is found by every ray and query whatever its CanQuery says, and one that does not
+      -- only with it on (measured 2026-12-10): on, the floor is found as it was
+      sdk.getWriter(ctx, floor, "CanQuery"):set(true)
+      sdk.getWriter(ctx, floor, "CanCollide"):set(false)
+    end
+
     for _, child in floor:GetChildren() do
       if not child:IsA("Decal") then
         continue
@@ -1218,21 +1462,168 @@ function floors.join(
     frames[i], sizes[i] = floor.CFrame, floor.Size
   end
 
-  return { found = found, container = container, who = who, frames = frames, sizes = sizes }, nil
+  return { found = found, container = container, who = who, frames = frames, sizes = sizes, solid = walked }, nil
 end
 
 -- runs a cut another crack left due on this crack's floors; call it from the crack's own loop while it plays.
 -- false once a floor has gone, streamed out or been moved, which leaves the copy and the chunks where it was
-function floors.keep(ticket: Ticket): boolean
+function floors.keep(ticket: Ticket, wait: () -> ()): boolean
   for i, floor in ticket.found.parts do
     if not floor:IsDescendantOf(workspace) or floor.CFrame ~= ticket.frames[i] or floor.Size ~= ticket.sizes[i] then
       return false
     end
 
-    service(floor, ticket.container, ticket.who)
+    service(floor, ticket.container, ticket.who, wait)
   end
 
   return true
+end
+
+-- the thin layers lying over the floors a crack cuts, which would lie on over its hole: anchored parts that are not
+-- floors of it, their tops within the cutters' reach over the plane. the widest few, as each costs a cut; a flower or
+-- a pebble is let be, as any prop is. the Filter's tag holds for them as for the floors: a part it passes through,
+-- or with Include Tag one without the tag, is no layer of this crack
+function floors.lids(
+  plane: CFrame,
+  reach: number,
+  cut: { BasePart },
+  exclude: { Instance },
+  filter: Filter
+): { BasePart }
+  const overlap = OverlapParams.new()
+  const floor = {}
+
+  for _, part in cut do
+    floor[part] = true
+  end
+
+  if filter.mode == "Include Tag" then
+    overlap.FilterType = Enum.RaycastFilterType.Include
+    overlap.FilterDescendantsInstances = tagged(filter)
+  else
+    const skip = table.clone(exclude)
+
+    table.move(cut, 1, #cut, #skip + 1, skip)
+
+    for _, instance in tagged(filter) do
+      table.insert(skip, instance)
+    end
+
+    overlap.FilterDescendantsInstances = skip
+  end
+
+  const near =
+    workspace:GetPartBoundsInBox(plane * CFrame.new(0, LID / 2, 0), Vector3.new(2 * reach, LID, 2 * reach), overlap)
+  const found = {}
+  const area = {}
+
+  for _, part in near do
+    if floor[part] or part:IsA("Terrain") or part.Transparency >= 1 or not fixed(part) or inCharacter(part) then
+      continue
+    end
+
+    const at = plane:ToObjectSpace(part.CFrame)
+    const size = part.Size
+    const tall = math.abs(at.RightVector.Y) * size.X
+      + math.abs(at.UpVector.Y) * size.Y
+      + math.abs(at.LookVector.Y) * size.Z
+    const top = at.Position.Y + tall / 2
+    const wide = size.X * size.Y * size.Z / math.max(tall, 1e-3)
+
+    if top > ON_PLANE and top <= LID and wide >= LID_AREA then
+      table.insert(found, part)
+      area[part] = wide
+    end
+  end
+
+  table.sort(found, function(a: BasePart, b: BasePart): boolean
+    return area[a] > area[b]
+  end)
+
+  for i = #found, LIDS + 1, -1 do
+    found[i] = nil
+  end
+
+  return found
+end
+
+-- whether a layer over the floor is thick enough to stand on, so that its copy collides for a crack that is walked
+function floors.thick(part: BasePart): boolean
+  const size = part.Size
+
+  return math.min(size.X, size.Y, size.Z) >= LID_SOLID
+end
+
+-- a lid with a crack's hole taken out of it, ready to show in its place: nil when the cut failed or the hole does
+-- not reach it, so the lid is left as it lies, and false when the cut took the whole lid. yields, unless the cut is
+-- kept
+function floors.lid(part: BasePart, hole: Hole, container: Instance, wait: () -> ()): (BasePart | false)?
+  -- a layer thick enough to stand on is cut to collide in its own shape for a crack that is walked
+  const solid = hole.solid and part.CanCollide and floors.thick(part)
+  const half = part.Size / 2
+  local low, high = Vector3.one * math.huge, Vector3.one * -math.huge
+
+  for _, corner in hole.flats do
+    const at = part.CFrame:PointToObjectSpace(corner)
+
+    low, high = low:Min(at), high:Max(at)
+  end
+
+  -- the box about the hole's cells, a cutter's height over and under them, against the lid's own
+  const reach = half + Vector3.one * LID
+
+  if
+    low.X > reach.X
+    or low.Y > reach.Y
+    or low.Z > reach.Z
+    or high.X < -reach.X
+    or high.Y < -reach.Y
+    or high.Z < -reach.Z
+  then
+    return nil
+  end
+
+  const source = floors.source(part)
+  const holed = carve(
+    source,
+    { hole },
+    {},
+    named(if solid then "lid+solid" else "lid", part, { hole }, {}),
+    wait,
+    solid
+  )
+
+  source:Destroy()
+
+  if holed then
+    shell(holed, container)
+    holed.Parent = nil
+  end
+
+  return holed
+end
+
+-- cuts the holes of a crack yet to play into its floors, one for each floor it found, and keeps the cuts (see
+-- `cache`): the crack then shows without waiting on the engine, on floors no other crack is open on. the cuts run on
+-- threads `run` starts, and `refused` hears each floor the engine would not cut
+function floors.precut(
+  found: Found,
+  holes: { Hole },
+  run: (work: () -> ()) -> (),
+  wait: () -> (),
+  refused: (floor: BasePart) -> ()
+)
+  for i, floor in found.parts do
+    run(function()
+      const made = cut(floor, found.sides[i].axis, { holes[i] }, wait, solidOn(floor, holes[i].solid))
+
+      if made then
+        made:Destroy()
+      else
+        refused(floor)
+      end
+    end)
+  end
 end
 
 return floors

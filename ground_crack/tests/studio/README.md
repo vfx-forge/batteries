@@ -11,6 +11,8 @@ shots are taken in gray: before the emit, while the crack is open, and after it 
 - **heal**: the whole frame came back to within the same limits;
 - **hidden**: exactly the floors the cell names were hidden while it played (which floors a crack landed on);
 - **tiling**: the cut copy of each hidden block floor covers its top with no gaps and no two plain parts overlapping;
+- **solid**: every part's CanCollide and CanQuery are, once the crack has healed, what they were before it (a crack
+  with Collide on turns the floor's own collision off while it shows; the column also counts the floors it walked);
 - no warning was logged, or, for a cell that expects a refusal, the warning names what it should.
 
 A `known` cell is a limit the harness only reports.

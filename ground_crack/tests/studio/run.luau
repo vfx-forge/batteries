@@ -67,6 +67,8 @@ export type Result = {
   healShare: number,
   hidden: { string },
   tiling: string,
+  -- the floors walked while the crack was open, and "left" when a part's CanCollide or CanQuery did not come back
+  solid: string,
   warning: string,
   note: string,
 }
@@ -201,6 +203,7 @@ const function play(api: any, cell: scenarios.Cell, post: string?): Result
     healShare = 0,
     hidden = {},
     tiling = "-",
+    solid = "-",
     warning = "",
     note = cell.note or "",
   }
@@ -223,6 +226,14 @@ const function play(api: any, cell: scenarios.Cell, post: string?): Result
 
   const before = capture.settled(SETTLED, 20)
   const mark = #LogService:GetLogHistory()
+  -- what every part collides with and answers to before the crack, to hold against what it leaves behind
+  const bodies: { [BasePart]: { boolean } } = {}
+
+  for _, d in (cell.scope or cell.model):GetDescendants() do
+    if d:IsA("BasePart") then
+      bodies[d] = { d.CanCollide, d.CanQuery }
+    end
+  end
   const started = os.clock()
 
   api.emit(cell.attachment)
@@ -250,6 +261,14 @@ const function play(api: any, cell: scenarios.Cell, post: string?): Result
   end
 
   table.sort(result.hidden)
+
+  local walked = 0
+
+  for _, floor in floors do
+    if bodies[floor] and bodies[floor][1] and not floor.CanCollide then
+      walked += 1
+    end
+  end
 
   const tiles = {}
 
@@ -281,6 +300,15 @@ const function play(api: any, cell: scenarios.Cell, post: string?): Result
   end
 
   const after = capture.shot()
+  local left = 0
+
+  for body, was in bodies do
+    if body.CanCollide ~= was[1] or body.CanQuery ~= was[2] then
+      left += 1
+    end
+  end
+
+  result.solid = if left > 0 then `{left} left changed` else `{walked} walked`
 
   for i, entry in LogService:GetLogHistory() do
     if i > mark and string.find(entry.message, WARNING, 1, true) then
@@ -322,6 +350,7 @@ const function play(api: any, cell: scenarios.Cell, post: string?): Result
       and healed
       and (if cell.hides then table.concat(hides, ",") == table.concat(result.hidden, ",") else #result.hidden > 0)
       and (result.tiling == "-" or not string.find(result.tiling, "gaps", 1, true))
+      and left == 0
 
     result.pass = if ok then "pass" else "FAIL"
   elseif cell.expect == "refuse" then
@@ -330,6 +359,7 @@ const function play(api: any, cell: scenarios.Cell, post: string?): Result
       and #result.hidden == 0
       and result.played < STILL_MEAN
       and healed
+      and left == 0
 
     result.pass = if ok then "pass" else "FAIL"
   else
@@ -343,13 +373,14 @@ end
 
 -- the results as a table of plain text, a row to each cell
 function run.report(results: { Result }): string
-  const lines = { "cell | expect | result | played | away (share) | heal (share) | hidden | tiling | warning | note" }
+  const lines =
+    { "cell | expect | result | played | away (share) | heal (share) | hidden | tiling | solid | warning | note" }
 
   for _, r in results do
     table.insert(
       lines,
       string.format(
-        "%s | %s | %s | %.2f | %.3f (%.4f) | %.3f (%.4f) | %s | %s | %s | %s",
+        "%s | %s | %s | %.2f | %.3f (%.4f) | %.3f (%.4f) | %s | %s | %s | %s | %s",
         r.name,
         r.expect,
         r.pass,
@@ -360,6 +391,7 @@ function run.report(results: { Result }): string
         r.healShare,
         if #r.hidden > 4 then `{#r.hidden} floors` else table.concat(r.hidden, ","),
         r.tiling,
+        r.solid,
         r.warning,
         r.note
       )
@@ -397,6 +429,7 @@ function run.cells(cells: { scenarios.Cell }, post: string?, progress: { done: n
         healShare = 0,
         hidden = {},
         tiling = "-",
+        solid = "-",
         warning = "",
         note = tostring(result),
       })
