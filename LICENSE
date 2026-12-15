@@ -235,6 +235,10 @@ Canonical text: https://viewport.lv/licenses/vfx-el-1.0.txt
       configured, prompted or extended it, by a skill, prompt, tool, server or
       retrieval source, for creating, editing, previewing or playing visual
       effects. Code it writes under such an extension is not User Code.
+      A copy of the VFX Forge skills under the VFX Forge Skills License
+      (VFX-SL), changed or not, counts as configured by the Licensor, unless
+      it was changed to work with a server, plugin or service in place of
+      VFX Forge's.
       A Plugin for internal use is User Code. A Plugin is for internal use when
       You, Your team or Your organization write it, or have it written, for
       Your own work, and only You and the members, employees and contractors of
