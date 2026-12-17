@@ -281,8 +281,8 @@ function effect.params(sdk: SDK.V1): SDK.Params
           "Width of the ring's band against its radius; its height is the part's height. 0.2 to 0.4 reads as a shockwave."
         ),
 
-      Target = sdk.knob():instance({ "BasePart", "Model" }):label("Target"):hint(
-        "What the distortion follows, trails or copies. Empty takes the model or part the effect sits in."
+      Target = sdk.knob():instance({ "BasePart", "Model", "Attachment" }):label("Target"):hint(
+        "What the distortion follows, trails or copies. Empty takes the model, part or attachment the effect sits in."
       ),
       CenterOnTarget = sdk.knob(true):hidden(when("Replicate")):label("Center"):hint(
         "Plays centered on the target, whatever this part's place; a trail runs from the target's middle. Off plays where this part sits against the target. The part's rotation is kept either way."
@@ -496,12 +496,23 @@ function effect.template(_: SDK.V1)
   return part
 end
 
+type followed = PVInstance | Attachment
+
+-- read again each step: a moving part carries the attachment on it
+const function frameOf(target: followed): CFrame
+  if target:IsA("Attachment") then
+    return target.WorldCFrame
+  end
+
+  return (target :: PVInstance):GetPivot()
+end
+
 -- the middle of what the effect follows: the bounds of a model's visible parts, in its pivot's rotation. not its
 -- pivot, which a character keeps at its root, nor GetBoundingBox, which takes in this part and any other
 -- distortion inside the model
-const function centerOf(target: PVInstance): Vector3
+const function centerOf(target: followed): Vector3
   if not target:IsA("Model") then
-    return target:GetPivot().Position
+    return frameOf(target).Position
   end
 
   const pivot = target:GetPivot()
@@ -529,16 +540,16 @@ const function centerOf(target: PVInstance): Vector3
   return pivot:PointToWorldSpace((lo + hi) / 2)
 end
 
--- what the effect follows: its Target, the model or part it sits in, or itself
-const function targetOf(ref: BasePart, picked: Instance?): PVInstance
+-- what the effect follows: its Target, the model, part or attachment it sits in, or itself
+const function targetOf(ref: BasePart, picked: Instance?): followed
   if picked then
-    return picked :: PVInstance
+    return picked :: followed
   end
 
   const parent = ref.Parent
 
-  if parent and parent ~= workspace and (parent:IsA("BasePart") or parent:IsA("Model")) then
-    return parent :: PVInstance
+  if parent and parent ~= workspace and (parent:IsA("BasePart") or parent:IsA("Model") or parent:IsA("Attachment")) then
+    return parent :: followed
   end
 
   return ref
@@ -695,7 +706,7 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
 
   if running and running.open then
     table.insert(running.queue, {
-      pivot = target:GetPivot(),
+      pivot = frameOf(target),
       frames = if running.bound then skin.snapshot(running.bound) else nil,
       born = running.now,
     })
@@ -706,7 +717,7 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
   -- the first ghost stands where the target is now, before the build's first pause
   const train = {
     open = true,
-    queue = { { pivot = target:GetPivot(), frames = nil, born = nil :: number? } },
+    queue = { { pivot = frameOf(target), frames = nil, born = nil :: number? } },
     bound = nil :: skin.Skin?,
     now = nil :: number?,
   }
@@ -1127,7 +1138,7 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
   -- a trail keeps this part's offset from its target, which a part left anywhere but on it throws far off
   const centered = attrs.CenterOnTarget and target ~= ref and attrs.Form ~= "Replicate"
   const start = if centered then CFrame.new(centerOf(target)) * ref.CFrame.Rotation else ref.CFrame
-  const offset = target:GetPivot():ToObjectSpace(start)
+  const offset = frameOf(target):ToObjectSpace(start)
   const baseSize = ref.Size
   const form = attrs.Form
   const detail = attrs.Detail
@@ -1264,7 +1275,7 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
 
     -- a trail always runs after its target, which may be gone by now
     if follow and target.Parent then
-      placed = target:GetPivot() * offset
+      placed = frameOf(target) * offset
     end
 
     const t = fade.lanes(elapsed, hold, release)
@@ -1313,7 +1324,7 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
 
       local shown = 0
 
-      view.axis = if target.Parent then target:GetPivot().UpVector else Vector3.yAxis
+      view.axis = if target.Parent then frameOf(target).UpVector else Vector3.yAxis
 
       for i, source in sources do
         const piece = source.piece
