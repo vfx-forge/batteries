@@ -46,20 +46,25 @@ describe("a piece's size", function()
     expect(fade.shrunk(1.5, 0.5, 1, 1.5)).toBe(1.5)
   end)
 
-  test("shrinks over the last of a fade out, never while it is held or coming in", function()
-    expect(fade.tail(0.1, 0.05, nil)).toBe(1)
-    expect(fade.tail(0.1, 0.5, 1)).toBe(1)
-    expect(fade.tail(0.3, 1.3, 1)).toBe(1)
-    expect(fade.tail(0, 1.4, 1)).toBe(0.15)
+  test("grows from nothing over the first of a fade in and shrinks to nothing over the last of a fade out", function()
+    expect(fade.tail(1)).toBe(1)
+    expect(fade.tail(0.3)).toBe(1)
+    expect(fade.tail(0)).toBe(0)
+    expect(fade.tail(-1)).toBe(0)
 
     local was = 1
 
     for step = 1, 30 do
-      const now = fade.tail(0.3 - step * 0.01, 1.3, 1)
+      const now = fade.tail(0.3 - step * 0.01)
 
-      expect(now <= was).toBe(true)
+      expect(now < was).toBe(true)
       was = now
     end
+  end)
+
+  test("is whole while a distortion is held, whatever its strength row says", function()
+    expect(fade.tail(fade.envelope(30, 0.2, 0.4, nil))).toBe(1)
+    expect(fade.tail(fade.envelope(0.5, 0.2, 0.4, 1))).toBe(1)
   end)
 end)
 

@@ -17,6 +17,7 @@ const SDK = require(game:GetService("ReplicatedStorage").VFXForge.Effects.SDK)
 const Lighting = game:GetService("Lighting")
 
 const fade = require(script.fade)
+const haze = require(script.haze)
 const trail = require(script.trail)
 const layers = require(script.layers)
 const shapes = require(script.shapes)
@@ -27,6 +28,8 @@ const skin = require(script.skin)
 const FORMS = { "Bubble", "Lens", "Ring", "Sheet", "Trail", "Replicate" }
 const FACING = { Lens = true, Ring = true, Sheet = true }
 const DEPTHS = { "Behind", "Through" }
+-- no fill under a Highlight's own
+const CLEAR = { 0, 0, 0 }
 
 const effect = {}
 
@@ -666,21 +669,87 @@ const function failed(problem: any): string
   return `Distortion could not build its glass ({problem}); a published game needs Allow Mesh / Image APIs on`
 end
 
--- the fill and the outline asked of the glass's Highlight at `t` of its rows, as far in as the glass is at `strength`
-const function cover(glass: any, attrs: any, t: number, strength: number)
-  if not covered(attrs) then
+-- a backdrop past this many studs from the glass is taken for the sky, which the haze leaves as it is
+const BACKDROP_REACH = 5000
+
+-- the luminance of the color a ray met, the part's own or a Terrain material's
+const function albedo(hit: RaycastResult): number?
+  const instance = hit.Instance
+  local color: Color3? = nil
+
+  if instance:IsA("Terrain") then
+    const ok, found = pcall(instance.GetMaterialColor, instance, hit.Material)
+
+    color = if ok then found else nil
+  elseif instance:IsA("BasePart") then
+    color = instance.Color
+  end
+
+  if color == nil then
+    return nil
+  end
+
+  return 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B
+end
+
+-- the fill that takes the Atmosphere's haze off glass around `center`, seen from `camera`, through what lies behind
+-- it; an opacity of 0 with no Atmosphere. `params` leaves out the effect's own part, which may stand around the glass
+const function unhazed(center: Vector3, camera: Vector3, params: RaycastParams): (haze.rgb, number)
+  const atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+
+  if atmosphere == nil or atmosphere.Density <= 0 then
+    return CLEAR, 0
+  end
+
+  const away = center - camera
+  const length = away.Magnitude
+
+  if length < 1e-3 then
+    return CLEAR, 0
+  end
+
+  const hit = workspace:Raycast(center, away.Unit * BACKDROP_REACH, params)
+  const distance = if hit then length + hit.Distance else math.huge
+  const tint = atmosphere.Color
+  const kept, own = haze.through(atmosphere.Density, distance)
+  const color = haze.color(atmosphere.Haze, { tint.R, tint.G, tint.B })
+
+  return haze.counter(kept, own, color, if hit then albedo(hit) else nil)
+end
+
+-- the fill and the outline asked of the glass's Highlight at `t` of its rows, as far in as the glass is at `strength`,
+-- over the fill `under` at `beneath` that takes the haze off it. the haze is there at full for as long as the glass is
+-- in the scene, however faint its bend, so that fill is never scaled by strength; the rows are, as they say
+const function cover(glass: any, attrs: any, t: number, strength: number, under: haze.rgb, beneath: number)
+  const rows = covered(attrs)
+
+  if not rows and beneath <= 0 then
     layers.uncover(glass)
 
     return
   end
 
+  local fill, opacity = under, beneath
+  local outlineTransparency = 1
+  -- on its own the fill shows only where the glass does: through walls it would take the haze off what hides the glass
+  local depth = Enum.HighlightDepthMode.Occluded
+
+  if rows then
+    const color = attrs.FillColor:at(t)
+
+    fill, opacity =
+      haze.over(under, beneath, { color.R, color.G, color.B }, 1 - fade.cover(attrs.FillOpacity:at(t), strength))
+    outlineTransparency = fade.cover(attrs.OutlineOpacity:at(t), strength)
+    depth = if attrs.Depth == "Behind" then Enum.HighlightDepthMode.Occluded else Enum.HighlightDepthMode.AlwaysOnTop
+  end
+
   layers.cover(
     glass,
-    attrs.FillColor:at(t),
-    fade.cover(attrs.FillOpacity:at(t), strength),
+    Color3.new(fill[1], fill[2], fill[3]),
+    1 - opacity,
     attrs.OutlineColor:at(t),
-    fade.cover(attrs.OutlineOpacity:at(t), strength),
-    if attrs.Depth == "Behind" then Enum.HighlightDepthMode.Occluded else Enum.HighlightDepthMode.AlwaysOnTop
+    outlineTransparency,
+    depth
   )
 end
 
@@ -870,6 +939,9 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
   -- one starts to go
   const hold = math.max((ctx.duration or effect.duration(sdk, attrs)) - attrs.FadeOut, 0)
   local release: number? = nil
+  const backdrop = RaycastParams.new()
+
+  backdrop.FilterDescendantsInstances = { ref }
 
   lookFrom(look, attrs, "Replicate")
 
@@ -994,7 +1066,7 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
       const scale = ghost.scale:at(age)
         * fade.grown(age, attrs.GrowFrom, attrs.GrowTime)
         * fade.shrunk(age, fadeOut, fadeIn, attrs.FadeSize)
-        * fade.tail(eased, age, fadeIn)
+        * fade.tail(eased)
 
       lead = math.max(lead, strength)
 
@@ -1023,7 +1095,10 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
     end
 
     layers.setShown(glass, #ghosts > 0)
-    cover(glass, attrs, fade.lanes(elapsed, hold, release), lead)
+
+    const under, beneath = unhazed(frameOf(target).Position, view.camera, backdrop)
+
+    cover(glass, attrs, fade.lanes(elapsed, hold, release), lead, under, beneath)
 
     if newest == nil then
       return
@@ -1241,6 +1316,9 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
   -- turned a trail still held on invisible once that length ran out. so the start lanes play from the top and wait
   -- at the hold, and the end lanes play from the release; a single emit keeps its timeline as it was
   const hold = math.max((ctx.duration or effect.duration(sdk, attrs)) - fadeOut, 0)
+  const backdrop = RaycastParams.new()
+
+  backdrop.FilterDescendantsInstances = { ref }
 
   sdk.step(ctx, function(_, elapsed: number)
     now = elapsed
@@ -1283,7 +1361,7 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
     const scale = attrs.Scale:at(t)
       * fade.grown(elapsed, growFrom, growTime)
       * fade.shrunk(elapsed, fadeOut, release, attrs.FadeSize)
-      * fade.tail(eased, elapsed, release)
+      * fade.tail(eased)
 
     const strength = math.clamp(attrs.Strength:at(t) * eased, 0, 1)
     look.wobble = math.max(attrs.Wobble:at(t), 0)
@@ -1303,7 +1381,9 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
       return
     end
 
-    cover(glass, attrs, t, strength)
+    const under, beneath = unhazed(placed.Position, view.camera, backdrop)
+
+    cover(glass, attrs, t, strength, under, beneath)
 
     if sources then
       if bound then

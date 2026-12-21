@@ -1,10 +1,11 @@
 const fade = {}
 
 -- glass glints in the sun at full brightness however faint its bend is (measured 2026-12-07: the glint holds at every
--- Transparency, and a Reflectance, Color, Highlight or Material change leaves it, or takes the bend with it), and
--- only its area follows its size, so the last of a fade out shrinks the shape to take the glint out as the bend ends
+-- Transparency, and a Reflectance, Color, Highlight or Material change leaves it, or takes the bend with it), and an
+-- Atmosphere's haze over it holds too (measured 2026-12-21, see `haze`). only their area follows its size, so the
+-- first of a fade in and the last of a fade out grow and shrink the shape from and to nothing with the bend: shrunk
+-- to 0.15, the last frame's glint and haze still went off at once
 const TAIL_FROM = 0.3
-const TAIL_SIZE = 0.15
 
 -- how far in the distortion is at `t`: up over FadeIn, held, and down over FadeOut from `release`
 function fade.envelope(t: number, fadeIn: number, fadeOut: number, release: number?): number
@@ -48,14 +49,15 @@ function fade.shrunk(t: number, fadeOut: number, release: number?, size: number)
   return 1 + (size - 1) * p
 end
 
-function fade.tail(strength: number, t: number, release: number?): number
-  if release == nil or t <= release or strength >= TAIL_FROM then
+-- the share of its size the glass has `eased` of the way in, coming in or going out: whole from TAIL_FROM up
+function fade.tail(eased: number): number
+  if eased >= TAIL_FROM then
     return 1
   end
 
-  const x = math.max(strength, 0) / TAIL_FROM
+  const x = math.max(eased, 0) / TAIL_FROM
 
-  return TAIL_SIZE + (1 - TAIL_SIZE) * x * x * (3 - 2 * x)
+  return x * x * (3 - 2 * x)
 end
 
 -- where the rows' modifiers stand at `elapsed` for a distortion kept on past its own length: the start lanes play
