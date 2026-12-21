@@ -121,3 +121,50 @@ describe("haze.over", function()
     expect(math.abs(fill[2] - 0.4) < 1e-9).toBe(true)
   end)
 end)
+
+describe("haze.ease", function()
+  test("takes the first fill at once", function()
+    const state = haze.eased()
+    const fill, opacity = haze.ease(state, 5, { 0.2, 0.1, 0 }, 0.1)
+
+    expect(opacity).toBe(0.1)
+    expect(math.abs(fill[1] - 0.2) < 1e-9).toBe(true)
+  end)
+
+  test("follows a jump over a few frames, never past it", function()
+    const state = haze.eased()
+
+    haze.ease(state, 0, { 0, 0, 0 }, 0.1)
+
+    local was = 0.1
+    local frames = 0
+
+    while was > 0.001 and frames < 600 do
+      const _, opacity = haze.ease(state, 1 / 60, { 0, 0, 0 }, 0)
+
+      expect(opacity <= was).toBe(true)
+      was = opacity
+      frames += 1
+    end
+
+    -- two thirds of the way in about EASE, all of it within half a second
+    expect(frames > 4 and frames <= 30).toBe(true)
+  end)
+
+  test("draws the glass a straight line between the two blends", function()
+    const state = haze.eased()
+
+    haze.ease(state, 0, { 0, 0, 0 }, 0.1)
+
+    const fill, opacity = haze.ease(state, 0.12, { 1, 1, 1 }, 0.2)
+    const k = 1 - math.exp(-1)
+
+    for _, pixel in { 0, 0.4, 1 } do
+      const from = pixel * 0.9
+      const to = pixel * 0.8 + 0.2
+      const shown = pixel * (1 - opacity) + fill[1] * opacity
+
+      expect(math.abs(shown - (from + (to - from) * k)) < 1e-9).toBe(true)
+    end
+  end)
+end)

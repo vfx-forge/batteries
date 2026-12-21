@@ -465,7 +465,7 @@ function effect.params(sdk: SDK.V1): SDK.Params
       ),
       -- Through is what a Highlight is made with, so what the glass's own had before it had rows
       Depth = sdk.knob("Through"):options(DEPTHS):hidden(uncovered):label("Depth"):hint(
-        "Through: the fill and outline show through walls. Behind: they are hidden behind what stands in front of the glass."
+        "Through: the fill and outline show through walls. Behind: they are hidden behind what stands in front of the glass, and under an Atmosphere the glass keeps the fill that takes the haze off it, which Through leaves off."
       ),
     },
   }
@@ -669,8 +669,10 @@ const function failed(problem: any): string
   return `Distortion could not build its glass ({problem}); a published game needs Allow Mesh / Image APIs on`
 end
 
--- a backdrop past this many studs from the glass is taken for the sky, which the haze leaves as it is
+-- a backdrop past this many studs from the glass is taken for the sky, which the haze leaves as it is, and how many
+-- unseen parts a ray steps past on its way to one
 const BACKDROP_REACH = 5000
+const BACKDROP_STEPS = 4
 
 -- the luminance of the color a ray met, the part's own or a Terrain material's
 const function albedo(hit: RaycastResult): number?
@@ -708,8 +710,27 @@ const function unhazed(center: Vector3, camera: Vector3, params: RaycastParams):
     return CLEAR, 0
   end
 
-  const hit = workspace:Raycast(center, away.Unit * BACKDROP_REACH, params)
-  const distance = if hit then length + hit.Distance else math.huge
+  -- an invisible part (another effect's host, a barrier, a trigger) is not what the glass shows: it goes into the
+  -- filter as it is met, so a later frame's ray passes it at once
+  const way = away.Unit
+  local from = center
+  local hit: RaycastResult? = nil
+
+  for _ = 1, BACKDROP_STEPS do
+    hit = workspace:Raycast(from, way * BACKDROP_REACH, params)
+
+    const met = if hit then hit.Instance else nil
+
+    if met == nil or not met:IsA("BasePart") or met.Transparency < 1 then
+      break
+    end
+
+    params:AddToFilter(met)
+    from = (hit :: RaycastResult).Position
+    hit = nil
+  end
+
+  const distance = if hit then (hit.Position - camera).Magnitude else math.huge
   const tint = atmosphere.Color
   const kept, own = haze.through(atmosphere.Density, distance)
   const color = haze.color(atmosphere.Haze, { tint.R, tint.G, tint.B })
@@ -719,9 +740,15 @@ end
 
 -- the fill and the outline asked of the glass's Highlight at `t` of its rows, as far in as the glass is at `strength`,
 -- over the fill `under` at `beneath` that takes the haze off it. the haze is there at full for as long as the glass is
--- in the scene, however faint its bend, so that fill is never scaled by strength; the rows are, as they say
+-- in the scene, however faint its bend, so that fill is never scaled by strength; the rows are, as they say. a
+-- Highlight has one depth, and rows drawn Through would carry the haze's fill over what stands in front of the glass,
+-- so with them it is left off and the rows draw as they always have
 const function cover(glass: any, attrs: any, t: number, strength: number, under: haze.rgb, beneath: number)
   const rows = covered(attrs)
+
+  if rows and attrs.Depth ~= "Behind" then
+    beneath = 0
+  end
 
   if not rows and beneath <= 0 then
     layers.uncover(glass)
@@ -940,6 +967,8 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
   const hold = math.max((ctx.duration or effect.duration(sdk, attrs)) - attrs.FadeOut, 0)
   local release: number? = nil
   const backdrop = RaycastParams.new()
+  const hazed = haze.eased()
+  local last = 0
 
   backdrop.FilterDescendantsInstances = { ref }
 
@@ -1096,8 +1125,13 @@ const function afterimage(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any, ref: BasePart)
 
     layers.setShown(glass, #ghosts > 0)
 
-    const under, beneath = unhazed(frameOf(target).Position, view.camera, backdrop)
+    local under, beneath = CLEAR, 0
 
+    if #ghosts > 0 then
+      under, beneath = haze.ease(hazed, elapsed - last, unhazed(frameOf(target).Position, view.camera, backdrop))
+    end
+
+    last = elapsed
     cover(glass, attrs, fade.lanes(elapsed, hold, release), lead, under, beneath)
 
     if newest == nil then
@@ -1317,6 +1351,8 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
   -- at the hold, and the end lanes play from the release; a single emit keeps its timeline as it was
   const hold = math.max((ctx.duration or effect.duration(sdk, attrs)) - fadeOut, 0)
   const backdrop = RaycastParams.new()
+  const hazed = haze.eased()
+  local last = 0
 
   backdrop.FilterDescendantsInstances = { ref }
 
@@ -1381,7 +1417,9 @@ function effect.emit(sdk: SDK.V1, ctx: SDK.Ctx, attrs: any)
       return
     end
 
-    const under, beneath = unhazed(placed.Position, view.camera, backdrop)
+    const under, beneath = haze.ease(hazed, elapsed - last, unhazed(placed.Position, view.camera, backdrop))
+
+    last = elapsed
 
     cover(glass, attrs, t, strength, under, beneath)
 

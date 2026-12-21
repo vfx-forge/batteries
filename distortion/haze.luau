@@ -30,6 +30,9 @@ const GROUND_ALBEDO = 0.357
 const BRIGHT_ALBEDO = 0.45
 -- the least share a fill is laid for
 const UNSEEN = 0.002
+-- seconds over which the fill follows what it is worked out to be, about two thirds of the way: worked out anew every
+-- frame from one ray, it would jump as the ray crosses a skyline, a pole or a part of another color
+const EASE = 0.12
 
 export type rgb = { number }
 
@@ -103,6 +106,38 @@ function haze.counter(kept: rgb, own: rgb, color: rgb, albedo: number?): (rgb, n
   end
 
   return fill, if opacity < UNSEEN then 0 else opacity
+end
+
+export type Eased = { opacity: number, tint: rgb, started: boolean }
+
+-- a fill that eases, for `ease`
+function haze.eased(): Eased
+  return { opacity = 0, tint = { 0, 0, 0 }, started = false }
+end
+
+-- the fill `state` shows `dt` seconds after its last, on its way to `fill` at `opacity`; the first takes it at once.
+-- it eases the opacity and the color times the opacity, which is what a blend adds, so the glass goes from the one
+-- blend to the other in a straight line and a fill coming in from none keeps its color
+function haze.ease(state: Eased, dt: number, fill: rgb, opacity: number): (rgb, number)
+  const k = if state.started then 1 - math.exp(-math.max(dt, 0) / EASE) else 1
+
+  state.started = true
+  state.opacity += (opacity - state.opacity) * k
+
+  for i = 1, 3 do
+    state.tint[i] += (fill[i] * opacity - state.tint[i]) * k
+  end
+
+  if state.opacity < UNSEEN then
+    return { 0, 0, 0 }, 0
+  end
+
+  return {
+    math.clamp(state.tint[1] / state.opacity, 0, 1),
+    math.clamp(state.tint[2] / state.opacity, 0, 1),
+    math.clamp(state.tint[3] / state.opacity, 0, 1),
+  },
+    state.opacity
 end
 
 -- `color` laid at `opacity` over `under` at `beneath`, as one fill: what a Highlight shows of two blends in a row
