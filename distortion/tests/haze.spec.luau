@@ -168,3 +168,21 @@ describe("haze.ease", function()
     end
   end)
 end)
+
+describe("haze.laid", function()
+  test("lays none of the fill at full strength and all of it as the glass fades to nothing", function()
+    expect(haze.laid(0.1, 1)).toBe(0)
+    expect(haze.laid(0.1, 2)).toBe(0)
+    expect(haze.laid(0.1, 0)).toBe(0.1)
+    expect(haze.laid(0.1, -1)).toBe(0.1)
+
+    local was = 0
+
+    for step = 1, 10 do
+      const now = haze.laid(0.1, 1 - step / 10)
+
+      expect(now > was).toBe(true)
+      was = now
+    end
+  end)
+end)

@@ -739,16 +739,13 @@ const function unhazed(center: Vector3, camera: Vector3, params: RaycastParams):
 end
 
 -- the fill and the outline asked of the glass's Highlight at `t` of its rows, as far in as the glass is at `strength`,
--- over the fill `under` at `beneath` that takes the haze off it. the haze is there at full for as long as the glass is
--- in the scene, however faint its bend, so that fill is never scaled by strength; the rows are, as they say. a
+-- over the fill `under` at `beneath` that takes the haze off it, laid as the bend fades (see `haze.laid`). a
 -- Highlight has one depth, and rows drawn Through would carry the haze's fill over what stands in front of the glass,
 -- so with them it is left off and the rows draw as they always have
 const function cover(glass: any, attrs: any, t: number, strength: number, under: haze.rgb, beneath: number)
   const rows = covered(attrs)
 
-  if rows and attrs.Depth ~= "Behind" then
-    beneath = 0
-  end
+  beneath = if rows and attrs.Depth ~= "Behind" then 0 else haze.laid(beneath, strength)
 
   if not rows and beneath <= 0 then
     layers.uncover(glass)

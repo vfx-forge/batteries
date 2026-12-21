@@ -140,6 +140,15 @@ function haze.ease(state: Eased, dt: number, fill: rgb, opacity: number): (rgb, 
     state.opacity
 end
 
+-- how much of a fill at `opacity` is laid over glass `strength` of the way in. the haze holds at full however faint
+-- the bend, so a faded glass is a tinted disk until it goes, and then it goes at once; a full bend hides it among what
+-- it bends. the fill is drawn over particles and beams in front of the glass too, dimming them by about its own
+-- opacity (measured 2026-12-21: 9 to 11 percent), so it comes in only as the bend goes: none at full strength, all of
+-- it as the glass fades to nothing
+function haze.laid(opacity: number, strength: number): number
+  return opacity * (1 - math.clamp(strength, 0, 1))
+end
+
 -- `color` laid at `opacity` over `under` at `beneath`, as one fill: what a Highlight shows of two blends in a row
 function haze.over(under: rgb, beneath: number, color: rgb, opacity: number): (rgb, number)
   const total = 1 - (1 - beneath) * (1 - opacity)
