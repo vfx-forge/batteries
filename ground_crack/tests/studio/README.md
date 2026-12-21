@@ -77,7 +77,12 @@ cells, a MaterialVariant), so run it in a throwaway copy, never in a place you k
 - `builtin_grain`: a copy of a part draws a built-in material's grain anew, even a clone in the same place (Slate,
   Grass and Brick change by 7 to 9 gray levels, Concrete by 3.5, Asphalt by 1.2, Plastic by 0.1; measured
   2026-12-07), so a cracked floor of one shows new grain until it heals. MaterialVariants with a Regular pattern
-  and the surface textures (studs, weld and the like) are carried exactly.
+  and the surface textures (studs, weld and the like) are carried exactly. The floor cannot keep its own grain
+  around a hole either: the part itself draws new grain once it is resized (6.4 levels for 16 studs more along one
+  side) or cloned (8.3), and a part draws nothing it could leave a hole in. On a 400 stud Sandstone floor the whole
+  view outside the crater changed by 5.4 levels on average (33% of its pixels by more than 6) while a crack showed,
+  by 0.01 with a Regular MaterialVariant and 0.47 with an Organic one, and by 0 after the heal every time (measured
+  2026-12-21).
 
 `weld` passes with a looser limit: a plain part draws the far rows of a weld top a hair off the whole floor's, 0.4 to
 0.7 levels where a part off the pattern is 9.
